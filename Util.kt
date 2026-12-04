@@ -1,0 +1,70 @@
+package com.projectorhome.launcher
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Environment
+import android.os.storage.StorageManager
+import android.view.ViewGroup
+import java.io.File
+import kotlin.math.roundToInt
+
+val MATCH: Int = ViewGroup.LayoutParams.MATCH_PARENT
+val WRAP: Int = ViewGroup.LayoutParams.WRAP_CONTENT
+val DIALOG_THEME: Int = android.R.style.Theme_Material_Dialog_Alert
+
+fun Context.dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
+
+object Media {
+    val IMAGE_EXT = setOf("jpg", "jpeg", "png", "webp", "bmp", "gif")
+    val AUDIO_EXT = setOf("mp3", "m4a", "aac", "ogg", "oga", "opus", "flac", "wav")
+
+    fun permissions(): Array<String> =
+        if (Build.VERSION.SDK_INT >= 33) {
+            arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_AUDIO)
+        } else {
+            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+
+    fun hasPermission(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 23) return true
+        return permissions().all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+    }
+
+    fun filesIn(dir: String, extensions: Set<String>): List<File> =
+        (File(dir).listFiles() ?: emptyArray<File>())
+            .filter { it.isFile && it.extension.lowercase() in extensions }
+}
+
+/** Finds internal storage plus any USB sticks or SD cards. */
+object StorageRoots {
+    fun list(context: Context): List<File> {
+        val found = LinkedHashMap<String, File>()
+        fun add(file: File?) {
+            if (file != null && file.exists()) found[file.absolutePath] = file
+        }
+
+        add(Environment.getExternalStorageDirectory())
+        if (Build.VERSION.SDK_INT >= 30) {
+            val sm = context.getSystemService(StorageManager::class.java)
+            sm?.storageVolumes?.forEach { add(it.directory) }
+        }
+        context.getExternalFilesDirs(null).filterNotNull().forEach { f ->
+            val path = f.absolutePath
+            val i = path.indexOf("/Android/data/")
+            if (i > 0) add(File(path.substring(0, i)))
+        }
+        File("/storage").listFiles()?.forEach {
+            if (it.isDirectory && it.name != "self" && it.name != "emulated") add(it)
+        }
+        return found.values.toList()
+    }
+
+    fun label(root: File): String =
+        if (root.absolutePath == Environment.getExternalStorageDirectory().absolutePath) {
+            "Internal storage"
+        } else {
+            "USB / SD card  (${root.name})"
+        }
+}
