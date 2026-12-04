@@ -42,7 +42,9 @@ function setKind(k) {
   kind = k;
   el('tp').className = (k == 'pictures') ? 'on' : '';
   el('tm').className = (k == 'music') ? 'on' : '';
-  el('file').accept = (k == 'pictures') ? 'image/*' : 'audio/*';
+  // iPhones grey out MP3s when asked for 'audio/*', so the music tab accepts any file
+  // and the projector checks the type itself.
+  el('file').accept = (k == 'pictures') ? 'image/*' : '';
   load();
 }
 el('tp').onclick = function () { setKind('pictures'); };
