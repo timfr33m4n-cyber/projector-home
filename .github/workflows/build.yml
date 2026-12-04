@@ -1,0 +1,54 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sort uploaded files into folders
+        run: |
+          if [ -f AndroidManifest.xml ]; then
+            mkdir -p app/src/main/java/com/projectorhome/launcher app/src/main/res/values app/src/main/res/drawable
+            mv AndroidManifest.xml app/src/main/
+            mv *.kt app/src/main/java/com/projectorhome/launcher/
+            mv strings.xml themes.xml app/src/main/res/values/
+            mv tile_bg.xml row_bg.xml ic_launcher.xml banner.xml app/src/main/res/drawable/
+            mv app-build.gradle.kts app/build.gradle.kts
+            mv projectorhome.jks app/
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Build the APK
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Rename the APK
+        run: cp app/build/outputs/apk/release/app-release.apk ProjectorHome.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProjectorHome
+          path: ProjectorHome.apk
+
+      - name: Publish as a release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Projector Home build ${{ github.run_number }}
+          files: ProjectorHome.apk
+          make_latest: true
