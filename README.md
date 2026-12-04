@@ -45,8 +45,17 @@ If Home still goes to the old screen, you'll need a one-time command from your C
 
 ## 4. Pictures and music
 
-The easiest way to add pictures and music is a USB stick with two folders, for example `Wallpapers` and `Music`. Plug it in, open **Launcher settings** (the tile at the end of the Favourites row), and pick each folder with the remote.
+**Wi-Fi transfer (easiest):** open Launcher settings, look under *Wi-Fi transfer* for the upload address (something like `http://192.168.1.50:8080`), and open it in a browser on your phone or Chromebook. Upload pictures and MP3s there, then set *Picture source* and *Music source* to **Wi-Fi uploads**.
+
+**Bing wallpapers:** set *Picture source* to **Bing daily wallpapers**, and new pictures download by themselves.
+
+**USB stick:**
+
+A USB stick also works: with two folders, for example `Wallpapers` and `Music`. Plug it in, open **Launcher settings** (the tile at the end of the Favourites row), and pick each folder with the remote.
 
 - **Favourites:** hold OK on any app (or press the Menu button) to add, move, hide or get info on it.
 - **Back** jumps to the top. **Play/Pause** and **Next** on the remote control the music while you're on the home screen.
 - Music pauses automatically when you open an app.
+- **Weather:** in Launcher settings → Weather → Location, search for your town.
+- **Screensaver:** after a few minutes without button presses, only the pictures, clock and weather stay on screen. Press any button to come back.
+- **Tiles:** hold OK on an app and choose *Rename*. Tile size and tiles per row are in Launcher settings.

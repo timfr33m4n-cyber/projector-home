@@ -16,7 +16,8 @@ class Slideshow(
     private val viewB: ImageView,
     private val executor: ExecutorService,
     private val handler: Handler,
-    private val onPicturesFound: (Int) -> Unit
+    private val onPicturesFound: (Int) -> Unit,
+    private val onShown: (File) -> Unit
 ) {
     private var files: List<File> = emptyList()
     private var index = 0
@@ -78,6 +79,7 @@ class Slideshow(
                 if (bitmap != null) {
                     failures = 0
                     crossfade(bitmap)
+                    onShown(file)
                     if (files.size > 1 && intervalMs > 0) handler.postDelayed(tick, intervalMs)
                 } else {
                     failures++

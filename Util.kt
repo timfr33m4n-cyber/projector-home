@@ -8,6 +8,9 @@ import android.os.Environment
 import android.os.storage.StorageManager
 import android.view.ViewGroup
 import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.math.roundToInt
 
 val MATCH: Int = ViewGroup.LayoutParams.MATCH_PARENT
@@ -35,6 +38,41 @@ object Media {
     fun filesIn(dir: String, extensions: Set<String>): List<File> =
         (File(dir).listFiles() ?: emptyArray<File>())
             .filter { it.isFile && it.extension.lowercase() in extensions }
+}
+
+/** Simple blocking web requests. Always call from a background thread. */
+object Http {
+    private fun open(url: String): HttpURLConnection {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 10000
+        c.readTimeout = 20000
+        c.instanceFollowRedirects = true
+        c.setRequestProperty("User-Agent", "ProjectorHome/1.1")
+        return c
+    }
+
+    fun get(url: String): String {
+        val c = open(url)
+        try {
+            if (c.responseCode !in 200..299) throw IOException("HTTP " + c.responseCode)
+            return c.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    fun download(url: String, dest: File) {
+        val c = open(url)
+        val temp = File(dest.parentFile, dest.name + ".part")
+        try {
+            if (c.responseCode !in 200..299) throw IOException("HTTP " + c.responseCode)
+            c.inputStream.use { input -> temp.outputStream().use { output -> input.copyTo(output) } }
+            if (!temp.renameTo(dest)) throw IOException("Couldn't save " + dest.name)
+        } finally {
+            c.disconnect()
+            if (temp.exists()) temp.delete()
+        }
+    }
 }
 
 /** Finds internal storage plus any USB sticks or SD cards. */

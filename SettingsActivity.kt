@@ -10,17 +10,23 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 class SettingsActivity : Activity() {
 
     private lateinit var prefs: Prefs
     private lateinit var list: LinearLayout
     private var firstRow: View? = null
+    private val executor: ExecutorService = Executors.newSingleThreadExecutor()
 
     private val intervals = listOf(
         10 to "10 seconds",
@@ -31,7 +37,26 @@ class SettingsActivity : Activity() {
         3600 to "1 hour",
         0 to "Never (one random picture)"
     )
-    private val volumes = listOf(20, 40, 60, 80, 100)
+    private val pictureSources = listOf(
+        "uploads" to "Wi-Fi uploads",
+        "folder" to "A folder (e.g. USB stick)",
+        "bing" to "Bing daily wallpapers"
+    )
+    private val musicSources = listOf(
+        "uploads" to "Wi-Fi uploads",
+        "folder" to "A folder (e.g. USB stick)"
+    )
+    private val saverTimes = listOf(
+        0 to "Off",
+        1 to "1 minute",
+        2 to "2 minutes",
+        5 to "5 minutes",
+        10 to "10 minutes",
+        15 to "15 minutes"
+    )
+    private val tileSizes = listOf(0 to "Small", 1 to "Medium", 2 to "Large")
+    private val columnChoices = (4..8).map { it to "$it per row" }
+    private val volumes = listOf(20, 40, 60, 80, 100).map { it to "$it%" }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,6 +74,11 @@ class SettingsActivity : Activity() {
     override fun onResume() {
         super.onResume()
         build()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        executor.shutdownNow()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -71,47 +101,117 @@ class SettingsActivity : Activity() {
         heading("Launcher settings")
 
         section("Pictures")
-        row("Pictures folder", prefs.wallpaperDir) {
-            pickFolder(prefs.wallpaperDir, "pictures", Media.IMAGE_EXT) { prefs.wallpaperDir = it }
+        row("Picture source", label(pictureSources, prefs.pictureSource)) {
+            choose("Picture source", pictureSources, prefs.pictureSource) { prefs.pictureSource = it }
         }
-        row("Change picture every", intervalLabel(prefs.slideSeconds)) { chooseInterval() }
+        if (prefs.pictureSource == "folder") {
+            row("Pictures folder", prefs.wallpaperDir) {
+                pickFolder(prefs.wallpaperDir, "pictures", Media.IMAGE_EXT) { prefs.wallpaperDir = it }
+            }
+        }
+        row("Change picture every", label(intervals, prefs.slideSeconds)) {
+            choose("Change picture every", intervals, prefs.slideSeconds) { prefs.slideSeconds = it }
+        }
+        if (prefs.pictureSource == "bing") {
+            row("Show picture captions", onOff(prefs.showCaptions)) {
+                prefs.showCaptions = !prefs.showCaptions
+                build()
+            }
+        }
 
         section("Music")
         row("Background music", onOff(prefs.musicEnabled)) {
             prefs.musicEnabled = !prefs.musicEnabled
             build()
         }
-        row("Music folder", prefs.musicDir) {
-            pickFolder(prefs.musicDir, "songs", Media.AUDIO_EXT) { prefs.musicDir = it }
+        row("Music source", label(musicSources, prefs.musicSource)) {
+            choose("Music source", musicSources, prefs.musicSource) { prefs.musicSource = it }
+        }
+        if (prefs.musicSource == "folder") {
+            row("Music folder", prefs.musicDir) {
+                pickFolder(prefs.musicDir, "songs", Media.AUDIO_EXT) { prefs.musicDir = it }
+            }
         }
         row("Shuffle", onOff(prefs.musicShuffle)) {
             prefs.musicShuffle = !prefs.musicShuffle
             build()
         }
-        row("Volume", "${prefs.musicVolume}%") { chooseVolume() }
+        row("Volume", prefs.musicVolume.toString() + "%") {
+            choose("Music volume", volumes, prefs.musicVolume) { prefs.musicVolume = it }
+        }
+
+        section("Weather")
+        row("Show weather", onOff(prefs.weatherEnabled)) {
+            prefs.weatherEnabled = !prefs.weatherEnabled
+            build()
+        }
+        row("Location", if (prefs.hasWeatherPlace) prefs.weatherName else "Not set. Select to search for your town") {
+            searchLocation()
+        }
+        row("Units", if (prefs.weatherFahrenheit) "Fahrenheit (°F)" else "Celsius (°C)") {
+            prefs.weatherFahrenheit = !prefs.weatherFahrenheit
+            build()
+        }
+
+        section("Screensaver")
+        row("Start screensaver after", label(saverTimes, prefs.screensaverMinutes)) {
+            choose("Start screensaver after", saverTimes, prefs.screensaverMinutes) { prefs.screensaverMinutes = it }
+        }
 
         section("Home screen")
+        row("Tiles per row", label(columnChoices, prefs.columns)) {
+            choose("Tiles per row", columnChoices, prefs.columns) { prefs.columns = it }
+        }
+        row("Tile size", label(tileSizes, prefs.tileSize)) {
+            choose("Tile size", tileSizes, prefs.tileSize) { prefs.tileSize = it }
+        }
         row("Show clock", onOff(prefs.showClock)) {
             prefs.showClock = !prefs.showClock
             build()
+        }
+        val renamed = prefs.customNames.size
+        row("Renamed apps", if (renamed == 0) "None. Hold OK on an app to rename it" else "$renamed renamed. Select to reset all names") {
+            if (renamed > 0) {
+                prefs.customNames = emptyMap()
+                build()
+            }
         }
         val hiddenCount = prefs.hidden.size
         row("Hidden apps", if (hiddenCount == 0) "None hidden" else "$hiddenCount hidden. Select to show them again") {
             prefs.hidden = emptySet()
             build()
         }
-        row("Storage access", if (Media.hasPermission(this)) "Allowed" else "Not allowed. Select to allow") {
+        row("Storage access", if (Media.hasPermission(this)) "Allowed" else "Not allowed. Select to allow (needed for folders)") {
             requestStorage()
+        }
+
+        section("Wi-Fi transfer")
+        row("Wi-Fi transfer", onOff(prefs.transferEnabled)) {
+            prefs.transferEnabled = !prefs.transferEnabled
+            Transfer.ensureRunning(this, prefs.transferEnabled)
+            build()
+        }
+        if (prefs.transferEnabled) {
+            Transfer.ensureRunning(this, true)
+            val address = Transfer.address()
+            row(
+                "Upload address",
+                if (address != null) "On your phone or computer, open  $address" else "Not connected to a network"
+            ) {
+                build()
+            }
         }
 
         section("System")
         row("Android settings", "Open the projector's own settings") { open(Intent(Settings.ACTION_SETTINGS)) }
         row("Change default home app", "Pick a different home screen") { open(Intent(Settings.ACTION_HOME_SETTINGS)) }
-        row("About", "Projector Home ${versionName()}") { }
+        row("About", "Projector Home " + versionName()) { }
 
         val target = if (focusIndex in 0 until list.childCount) list.getChildAt(focusIndex) else firstRow
         target?.requestFocus()
     }
+
+    // ---------- Building blocks ----------
 
     private fun heading(title: String) {
         val tv = TextView(this).apply {
@@ -161,34 +261,93 @@ class SettingsActivity : Activity() {
 
     private fun onOff(value: Boolean) = if (value) "On" else "Off"
 
-    private fun intervalLabel(seconds: Int): String =
-        intervals.firstOrNull { it.first == seconds }?.second ?: "$seconds seconds"
+    private fun <T> label(options: List<Pair<T, String>>, value: T): String =
+        options.firstOrNull { it.first == value }?.second ?: value.toString()
 
-    private fun chooseInterval() {
-        val labels = intervals.map { it.second }.toTypedArray()
-        val checked = intervals.indexOfFirst { it.first == prefs.slideSeconds }
+    private fun <T> choose(title: String, options: List<Pair<T, String>>, current: T, save: (T) -> Unit) {
+        val labels = options.map { it.second }.toTypedArray()
+        val checked = options.indexOfFirst { it.first == current }
         AlertDialog.Builder(this, DIALOG_THEME)
-            .setTitle("Change picture every")
+            .setTitle(title)
             .setSingleChoiceItems(labels, checked) { dialog, which ->
-                prefs.slideSeconds = intervals[which].first
+                save(options[which].first)
                 dialog.dismiss()
                 build()
             }
             .show()
     }
 
-    private fun chooseVolume() {
-        val labels = volumes.map { "$it%" }.toTypedArray()
-        val checked = volumes.indexOf(prefs.musicVolume)
-        AlertDialog.Builder(this, DIALOG_THEME)
-            .setTitle("Music volume")
-            .setSingleChoiceItems(labels, checked) { dialog, which ->
-                prefs.musicVolume = volumes[which]
+    // ---------- Weather location ----------
+
+    private fun searchLocation() {
+        val input = EditText(this).apply {
+            hint = "Town or city"
+            setSingleLine()
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+        }
+        val box = FrameLayout(this)
+        box.setPadding(dp(24), dp(8), dp(24), 0)
+        box.addView(input)
+        val dialog = AlertDialog.Builder(this, DIALOG_THEME)
+            .setTitle("Search for your town")
+            .setView(box)
+            .setPositiveButton("Search", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        val search = {
+            val query = input.text.toString().trim()
+            if (query.length >= 2) {
                 dialog.dismiss()
-                build()
+                runSearch(query)
+            } else {
+                Toast.makeText(this, "Type at least 2 letters", Toast.LENGTH_SHORT).show()
             }
-            .show()
+        }
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { search() }
+        }
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
+                search()
+                true
+            } else {
+                false
+            }
+        }
+        dialog.show()
     }
+
+    private fun runSearch(query: String) {
+        Toast.makeText(this, "Searching…", Toast.LENGTH_SHORT).show()
+        executor.execute {
+            val results: List<Place>? = try {
+                Weather.search(query)
+            } catch (e: Exception) {
+                null
+            }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (results == null) {
+                    Toast.makeText(this, "Couldn't search. Check the internet connection.", Toast.LENGTH_LONG).show()
+                } else if (results.isEmpty()) {
+                    Toast.makeText(this, "No places found for \"$query\"", Toast.LENGTH_LONG).show()
+                    searchLocation()
+                } else {
+                    AlertDialog.Builder(this, DIALOG_THEME)
+                        .setTitle("Choose your location")
+                        .setItems(results.map { it.label() }.toTypedArray()) { _, which ->
+                            prefs.setWeatherPlace(results[which])
+                            prefs.weatherEnabled = true
+                            build()
+                        }
+                        .setNegativeButton("Search again") { _, _ -> searchLocation() }
+                        .show()
+                }
+            }
+        }
+    }
+
+    // ---------- Folders and permissions ----------
 
     private fun pickFolder(current: String, kind: String, extensions: Set<String>, save: (String) -> Unit) {
         if (!Media.hasPermission(this)) {

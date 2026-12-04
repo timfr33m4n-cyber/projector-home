@@ -18,6 +18,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -34,16 +35,25 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val imageExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val appExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val netExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
     private lateinit var slideshow: Slideshow
     private lateinit var music: MusicPlayer
 
+    private lateinit var scrim: View
     private lateinit var scroll: ScrollView
     private lateinit var clockGroup: LinearLayout
+    private lateinit var weatherBox: LinearLayout
+    private lateinit var weatherNow: TextView
+    private lateinit var weatherDetail: TextView
+    private lateinit var weatherForecast: TextView
     private lateinit var nowPlaying: TextView
     private lateinit var focusedLabel: TextView
     private lateinit var hint: TextView
     private lateinit var tilesContainer: LinearLayout
+    private lateinit var saverOverlay: LinearLayout
+    private lateinit var saverWeather: TextView
+    private lateinit var caption: TextView
 
     private var apps: List<AppEntry> = emptyList()
     private val tileViews = HashMap<String, View>()
@@ -53,6 +63,12 @@ class MainActivity : Activity() {
     private var askedPermission = false
     private var loadGeneration = 0
     private var pictureCount = -1
+    private var resumed = false
+    private var screensaverOn = false
+    private var bingBusy = false
+
+    private val idleRunnable = Runnable { enterScreensaver() }
+    private val weatherTick = Runnable { refreshWeather() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,7 +81,7 @@ class MainActivity : Activity() {
         root.addView(bgB, FrameLayout.LayoutParams(MATCH, MATCH))
 
         // Darken the picture a little so text and tiles stay readable.
-        val scrim = View(this)
+        scrim = View(this)
         scrim.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(0x66000000, 0x22000000, 0xAA000000.toInt())
@@ -106,29 +122,55 @@ class MainActivity : Activity() {
         }
         content.addView(tilesContainer, LinearLayout.LayoutParams(MATCH, WRAP))
 
+        buildScreensaver(root)
+
+        caption = text(13f).apply {
+            setBackgroundColor(0x88000000.toInt())
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            maxWidth = dp(640)
+            visibility = View.GONE
+        }
+        val captionParams = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END)
+        captionParams.setMargins(0, 0, dp(24), dp(16))
+        root.addView(caption, captionParams)
+
         setContentView(root)
 
-        slideshow = Slideshow(bgA, bgB, imageExecutor, handler) { count ->
-            pictureCount = count
-            updateHint()
-        }
+        slideshow = Slideshow(
+            bgA, bgB, imageExecutor, handler,
+            { count ->
+                pictureCount = count
+                updateHint()
+            },
+            { file -> showCaption(file) }
+        )
         music = MusicPlayer { name -> nowPlaying.text = if (name == null) "" else "♪  $name" }
         slideshow.showDefault()
     }
 
     override fun onResume() {
         super.onResume()
+        resumed = true
         clockGroup.visibility = if (prefs.showClock) View.VISIBLE else View.INVISIBLE
-        if (Build.VERSION.SDK_INT >= 23 && !askedPermission && !Media.hasPermission(this)) {
+        if (Build.VERSION.SDK_INT >= 23 && needsStorage() && !askedPermission && !Media.hasPermission(this)) {
             askedPermission = true
             requestPermissions(Media.permissions(), REQUEST_MEDIA)
         }
+        Transfer.ensureRunning(this, prefs.transferEnabled)
+        Transfer.listener = { kind -> onUploadsChanged(kind) }
         startMedia()
         loadApps()
+        refreshWeather()
+        resetIdle()
     }
 
     override fun onPause() {
         super.onPause()
+        resumed = false
+        handler.removeCallbacks(idleRunnable)
+        handler.removeCallbacks(weatherTick)
+        if (screensaverOn) exitScreensaver(animate = false)
+        Transfer.listener = null
         slideshow.stop()
         music.pause()
     }
@@ -139,6 +181,7 @@ class MainActivity : Activity() {
         music.stop()
         imageExecutor.shutdownNow()
         appExecutor.shutdownNow()
+        netExecutor.shutdownNow()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -148,12 +191,23 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (screensaverOn) exitScreensaver(animate = true)
         goToTop() // Home pressed while already home
     }
 
     @Deprecated("Back does nothing on a home screen except return to the top")
     override fun onBackPressed() {
         goToTop()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (screensaverOn) {
+            // Any button just wakes the screen; it doesn't also open anything.
+            if (event.action == KeyEvent.ACTION_UP) exitScreensaver(animate = true)
+            return true
+        }
+        resetIdle()
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -175,40 +229,60 @@ class MainActivity : Activity() {
     private fun buildHeader(): View {
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            gravity = Gravity.TOP
         }
         clockGroup = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.BOTTOM
         }
-        val time = TextClock(this).apply {
-            format12Hour = "h:mm"
-            format24Hour = "HH:mm"
-            textSize = 54f
-            setTextColor(Color.WHITE)
-            setShadowLayer(8f, 0f, 2f, Color.BLACK)
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-        }
-        val date = TextClock(this).apply {
-            format12Hour = "EEEE d MMMM"
-            format24Hour = "EEEE d MMMM"
-            textSize = 20f
-            setTextColor(0xDDFFFFFF.toInt())
-            setShadowLayer(6f, 0f, 2f, Color.BLACK)
-            setPadding(dp(20), 0, 0, dp(12))
-        }
-        clockGroup.addView(time)
-        clockGroup.addView(date)
+        clockGroup.addView(clock(54f))
+        clockGroup.addView(dateClock(20f).apply { setPadding(dp(20), 0, 0, dp(12)) })
         header.addView(clockGroup, LinearLayout.LayoutParams(0, WRAP, 1f))
 
-        nowPlaying = text(18f).apply {
+        val right = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+        }
+        weatherBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+            visibility = View.GONE
+        }
+        weatherNow = text(30f).apply { gravity = Gravity.END }
+        weatherDetail = text(15f).apply { gravity = Gravity.END; alpha = 0.9f }
+        weatherForecast = text(15f).apply { gravity = Gravity.END; alpha = 0.85f; setPadding(0, dp(2), 0, 0) }
+        weatherBox.addView(weatherNow)
+        weatherBox.addView(weatherDetail)
+        weatherBox.addView(weatherForecast)
+        right.addView(weatherBox)
+
+        nowPlaying = text(16f).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             maxWidth = dp(520)
             gravity = Gravity.END
+            setPadding(0, dp(6), 0, 0)
         }
-        header.addView(nowPlaying, LinearLayout.LayoutParams(WRAP, WRAP))
+        right.addView(nowPlaying)
+        header.addView(right, LinearLayout.LayoutParams(WRAP, WRAP))
         return header
+    }
+
+    private fun clock(size: Float): TextClock = TextClock(this).apply {
+        format12Hour = "h:mm"
+        format24Hour = "HH:mm"
+        textSize = size
+        setTextColor(Color.WHITE)
+        setShadowLayer(8f, 0f, 2f, Color.BLACK)
+        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+    }
+
+    private fun dateClock(size: Float): TextClock = TextClock(this).apply {
+        format12Hour = "EEEE d MMMM"
+        format24Hour = "EEEE d MMMM"
+        textSize = size
+        setTextColor(0xDDFFFFFF.toInt())
+        setShadowLayer(6f, 0f, 2f, Color.BLACK)
     }
 
     private fun text(size: Float): TextView = TextView(this).apply {
@@ -217,28 +291,144 @@ class MainActivity : Activity() {
         setShadowLayer(6f, 0f, 2f, Color.BLACK)
     }
 
-    // ---------- Pictures and music ----------
+    // ---------- Screensaver ----------
 
-    private fun startMedia() {
-        if (!Media.hasPermission(this)) {
-            slideshow.stop()
-            music.stop()
-            updateHint()
+    private fun buildScreensaver(root: FrameLayout) {
+        saverOverlay = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.BOTTOM or Gravity.START
+            setPadding(dp(56), 0, dp(56), dp(56))
+            alpha = 0f
+            visibility = View.GONE
+        }
+        saverOverlay.addView(clock(80f))
+        saverOverlay.addView(dateClock(24f))
+        saverWeather = text(24f).apply { setPadding(0, dp(6), 0, 0) }
+        saverOverlay.addView(saverWeather)
+        root.addView(saverOverlay, FrameLayout.LayoutParams(MATCH, MATCH))
+    }
+
+    private fun resetIdle() {
+        handler.removeCallbacks(idleRunnable)
+        val minutes = prefs.screensaverMinutes
+        if (minutes > 0 && resumed) handler.postDelayed(idleRunnable, minutes * 60_000L)
+    }
+
+    private fun enterScreensaver() {
+        if (!resumed || screensaverOn) return
+        if (!hasWindowFocus()) {
+            resetIdle() // A menu is open; try again later.
             return
         }
-        slideshow.start(prefs.wallpaperDir, prefs.slideSeconds)
-        if (prefs.musicEnabled) {
-            music.start(prefs.musicDir, prefs.musicShuffle, prefs.musicVolume)
+        screensaverOn = true
+        scroll.animate().alpha(0f).setDuration(800).start()
+        scrim.animate().alpha(0.4f).setDuration(800).start()
+        saverOverlay.visibility = View.VISIBLE
+        saverOverlay.animate().alpha(1f).setDuration(800).start()
+    }
+
+    private fun exitScreensaver(animate: Boolean) {
+        screensaverOn = false
+        val duration = if (animate) 300L else 0L
+        scroll.animate().alpha(1f).setDuration(duration).start()
+        scrim.animate().alpha(1f).setDuration(duration).start()
+        saverOverlay.animate().alpha(0f).setDuration(duration)
+            .withEndAction { if (!screensaverOn) saverOverlay.visibility = View.GONE }
+            .start()
+        resetIdle()
+    }
+
+    // ---------- Pictures and music ----------
+
+    private fun needsStorage(): Boolean =
+        prefs.pictureSource == "folder" || (prefs.musicEnabled && prefs.musicSource == "folder")
+
+    private fun picturesDir(): String? = when (prefs.pictureSource) {
+        "bing" -> Bing.dir(this).absolutePath
+        "uploads" -> TransferServer.folder(this, "pictures").absolutePath
+        else -> if (Media.hasPermission(this)) prefs.wallpaperDir else null
+    }
+
+    private fun musicDir(): String? =
+        if (prefs.musicSource == "uploads") TransferServer.folder(this, "music").absolutePath
+        else if (Media.hasPermission(this)) prefs.musicDir
+        else null
+
+    private fun startMedia() {
+        val pics = picturesDir()
+        if (pics != null) {
+            slideshow.start(pics, prefs.slideSeconds)
+        } else {
+            slideshow.stop()
+            slideshow.showDefault()
+            pictureCount = -1
+        }
+        if (prefs.pictureSource == "bing") maybeRefreshBing()
+        if (prefs.pictureSource != "bing" || !prefs.showCaptions) caption.visibility = View.GONE
+
+        val songs = musicDir()
+        if (prefs.musicEnabled && songs != null) {
+            music.start(songs, prefs.musicShuffle, prefs.musicVolume)
         } else {
             music.stop()
         }
         updateHint()
     }
 
+    private fun onUploadsChanged(kind: String) {
+        if (!resumed) return
+        if (kind == "pictures" && prefs.pictureSource == "uploads") {
+            picturesDir()?.let { slideshow.start(it, prefs.slideSeconds) }
+        }
+        if (kind == "music" && prefs.musicSource == "uploads" && prefs.musicEnabled) {
+            musicDir()?.let { music.start(it, prefs.musicShuffle, prefs.musicVolume) }
+        }
+    }
+
+    private fun maybeRefreshBing() {
+        if (bingBusy) return
+        if (System.currentTimeMillis() - prefs.bingLastFetch < Bing.REFRESH_MS && pictureCount != 0) return
+        bingBusy = true
+        updateHint()
+        val appContext = applicationContext
+        netExecutor.execute {
+            val added = try {
+                Bing.refresh(appContext, prefs)
+            } catch (e: Exception) {
+                false
+            }
+            handler.post {
+                bingBusy = false
+                if (isFinishing) return@post
+                if (added && resumed && prefs.pictureSource == "bing") {
+                    slideshow.start(Bing.dir(this).absolutePath, prefs.slideSeconds)
+                }
+                updateHint()
+            }
+        }
+    }
+
+    private fun showCaption(file: java.io.File) {
+        if (prefs.pictureSource != "bing" || !prefs.showCaptions) {
+            caption.visibility = View.GONE
+            return
+        }
+        val text = Bing.caption(this, file)
+        caption.text = text ?: ""
+        caption.visibility = if (text == null) View.GONE else View.VISIBLE
+    }
+
     private fun updateHint() {
         val message = when {
-            !Media.hasPermission(this) ->
-                "Storage access is off, so pictures and music can't load. Turn it on in Launcher settings."
+            needsStorage() && !Media.hasPermission(this) ->
+                "Storage access is off, so pictures and music from folders can't load. Turn it on in Launcher settings."
+            pictureCount == 0 && prefs.pictureSource == "bing" ->
+                if (bingBusy) "Downloading Bing wallpapers…" else "Couldn't get Bing wallpapers. Check the internet connection."
+            pictureCount == 0 && prefs.pictureSource == "uploads" -> {
+                val address = Transfer.address()
+                if (address != null) "No pictures yet. Open $address on your phone or computer to add some."
+                else "No pictures yet. Turn on Wi-Fi transfer in Launcher settings to add some."
+            }
             pictureCount == 0 ->
                 "No pictures found in ${prefs.wallpaperDir}. Choose a folder in Launcher settings."
             else -> null
@@ -247,7 +437,68 @@ class MainActivity : Activity() {
         hint.visibility = if (message == null) View.GONE else View.VISIBLE
     }
 
+    // ---------- Weather ----------
+
+    private fun refreshWeather() {
+        handler.removeCallbacks(weatherTick)
+        if (!prefs.weatherEnabled || !prefs.hasWeatherPlace) {
+            showWeather(null)
+            return
+        }
+        val key = prefs.weatherKey()
+        val cached = if (prefs.weatherCacheKey == key) Weather.parse(prefs.weatherCache) else null
+        showWeather(cached)
+
+        val stale = cached == null || System.currentTimeMillis() - prefs.weatherCacheTime > WEATHER_MS
+        if (stale) {
+            val lat = prefs.weatherLat
+            val lon = prefs.weatherLon
+            val fahrenheit = prefs.weatherFahrenheit
+            netExecutor.execute {
+                val text = try {
+                    Weather.fetchJson(lat, lon, fahrenheit)
+                } catch (e: Exception) {
+                    null
+                }
+                handler.post {
+                    val report = if (text != null) Weather.parse(text) else null
+                    if (text != null && report != null && prefs.weatherKey() == key) {
+                        prefs.weatherCache = text
+                        prefs.weatherCacheKey = key
+                        prefs.weatherCacheTime = System.currentTimeMillis()
+                        if (resumed) showWeather(report)
+                    }
+                }
+            }
+        }
+        if (resumed) handler.postDelayed(weatherTick, WEATHER_MS)
+    }
+
+    private fun showWeather(report: WeatherReport?) {
+        if (report == null) {
+            weatherBox.visibility = View.GONE
+            saverWeather.text = ""
+            return
+        }
+        val today = report.days.firstOrNull()
+        val place = prefs.weatherName.substringBefore(",")
+        val description = Weather.describe(report.codeNow)
+        weatherNow.text = Weather.icon(report.codeNow) + "  " + report.tempNow + "°"
+        val parts = ArrayList<String>()
+        if (description.isNotEmpty()) parts.add(description)
+        if (today != null) parts.add("H " + today.max + "°  L " + today.min + "°")
+        parts.add(place)
+        weatherDetail.text = parts.joinToString("  ·  ")
+        weatherForecast.text = report.days.drop(1).take(3).joinToString("     ") {
+            Weather.dayName(it.date) + " " + Weather.icon(it.code) + " " + it.max + "°/" + it.min + "°"
+        }
+        weatherBox.visibility = View.VISIBLE
+        saverWeather.text = Weather.icon(report.codeNow) + "  " + report.tempNow + "°  " + description + "  ·  " + place
+    }
+
     // ---------- App tiles ----------
+
+    private fun displayName(app: AppEntry): String = prefs.customNames[app.key] ?: app.label
 
     private fun loadApps() {
         val generation = ++loadGeneration
@@ -264,11 +515,17 @@ class MainActivity : Activity() {
     private fun buildTiles(force: Boolean) {
         val favKeys = prefs.favourites
         val hidden = prefs.hidden
+        val names = prefs.customNames
+        val cols = prefs.columns
+        val size = prefs.tileSize
         val byKey = apps.associateBy { it.key }
         val favs = favKeys.mapNotNull { byKey[it] }
-        val others = apps.filter { it.key !in favKeys && it.key !in hidden }
+        val others = apps
+            .filter { it.key !in favKeys && it.key !in hidden }
+            .sortedBy { (names[it.key] ?: it.label).lowercase() }
 
-        val signature = favs.joinToString(",") { it.key } + "#" + others.joinToString(",") { it.key }
+        val signature = favs.joinToString(",") { it.key } + "#" + others.joinToString(",") { it.key } +
+            "#" + names.toString() + "#" + cols + "#" + size
         if (!force && signature == lastSignature) return
         lastSignature = signature
 
@@ -276,25 +533,30 @@ class MainActivity : Activity() {
         tileViews.clear()
         firstTile = null
 
-        val cols = 6
         val gap = dp(18)
         val available = resources.displayMetrics.widthPixels - dp(56) * 2
-        val tileW = (available - gap * (cols - 1)) / cols
+        val slot = (available - gap * (cols - 1)) / cols
+        val scale = when (size) {
+            0 -> 0.72f
+            1 -> 0.86f
+            else -> 1f
+        }
+        val tileW = (slot * scale).toInt()
         val tileH = tileW * 9 / 16
 
         sectionTitle(if (favs.isEmpty()) "Favourites  ·  hold OK on any app to add it here" else "Favourites")
         val favTiles = ArrayList<View>()
-        favs.forEach { favTiles.add(appTile(it, top = true)) }
-        favTiles.add(actionTile(KEY_SETTINGS, "Launcher settings", android.R.drawable.ic_menu_preferences) {
+        favs.forEach { favTiles.add(appTile(it, tileH, top = true)) }
+        favTiles.add(actionTile(KEY_SETTINGS, "Launcher settings", android.R.drawable.ic_menu_preferences, tileH) {
             startActivity(Intent(this, SettingsActivity::class.java))
         })
-        favTiles.add(actionTile(KEY_SYSTEM, "Android settings", android.R.drawable.ic_menu_manage) {
+        favTiles.add(actionTile(KEY_SYSTEM, "Android settings", android.R.drawable.ic_menu_manage, tileH) {
             openSafely(Intent(Settings.ACTION_SETTINGS))
         })
         addRows(favTiles, cols, tileW, tileH, gap)
 
         sectionTitle("All apps")
-        addRows(others.map { appTile(it, top = false) }, cols, tileW, tileH, gap)
+        addRows(others.map { appTile(it, tileH, top = false) }, cols, tileW, tileH, gap)
 
         val target = lastFocusedKey?.let { tileViews[it] } ?: firstTile
         target?.requestFocus()
@@ -328,8 +590,11 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun appTile(app: AppEntry, top: Boolean): View {
-        val tile = makeTile(app.key, app.label, app.banner, app.icon, top)
+    private fun appTile(app: AppEntry, tileH: Int, top: Boolean): View {
+        val name = displayName(app)
+        // A renamed app shows its new name instead of its banner picture.
+        val banner = if (prefs.customNames.containsKey(app.key)) null else app.banner
+        val tile = makeTile(app.key, name, banner, app.icon, tileH, top)
         tile.setOnClickListener { launch(app) }
         tile.setOnLongClickListener {
             showAppOptions(app)
@@ -346,13 +611,13 @@ class MainActivity : Activity() {
         return tile
     }
 
-    private fun actionTile(key: String, label: String, iconRes: Int, action: () -> Unit): View {
-        val tile = makeTile(key, label, null, getDrawable(iconRes), top = true)
+    private fun actionTile(key: String, label: String, iconRes: Int, tileH: Int, action: () -> Unit): View {
+        val tile = makeTile(key, label, null, getDrawable(iconRes), tileH, top = true)
         tile.setOnClickListener { action() }
         return tile
     }
 
-    private fun makeTile(key: String, label: String, banner: Drawable?, icon: Drawable?, top: Boolean): View {
+    private fun makeTile(key: String, label: String, banner: Drawable?, icon: Drawable?, tileH: Int, top: Boolean): View {
         val tile = FrameLayout(this).apply {
             isFocusable = true
             isClickable = true
@@ -370,16 +635,18 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
             }
+            val density = resources.displayMetrics.density
             if (icon != null) {
+                val iconSize = (tileH * 0.42f).toInt()
                 val image = ImageView(this).apply { setImageDrawable(icon) }
-                column.addView(image, LinearLayout.LayoutParams(dp(52), dp(52)))
+                column.addView(image, LinearLayout.LayoutParams(iconSize, iconSize))
             }
-            val name = text(14f).apply {
+            val name = text((tileH / density * 0.13f).coerceIn(10f, 16f)).apply {
                 text = label
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 gravity = Gravity.CENTER
-                setPadding(dp(6), dp(6), dp(6), 0)
+                setPadding(dp(6), dp(4), dp(6), 0)
             }
             column.addView(name, LinearLayout.LayoutParams(MATCH, WRAP))
             tile.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -408,7 +675,7 @@ class MainActivity : Activity() {
         try {
             startActivity(intent)
         } catch (e: Exception) {
-            Toast.makeText(this, "Couldn't open ${app.label}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Couldn't open " + displayName(app), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -434,6 +701,7 @@ class MainActivity : Activity() {
                 buildTiles(force = true)
             }
         }
+        option("Rename") { renameApp(app) }
         option("Hide from home screen") {
             prefs.hidden = prefs.hidden + app.key
             prefs.favourites = prefs.favourites - app.key
@@ -441,14 +709,43 @@ class MainActivity : Activity() {
             buildTiles(force = true)
         }
         option("App info") {
-            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.component.packageName}"))
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + app.component.packageName))
             openSafely(intent)
         }
 
         AlertDialog.Builder(this, DIALOG_THEME)
-            .setTitle(app.label)
+            .setTitle(displayName(app))
             .setItems(labels.toTypedArray()) { _, which -> actions[which]() }
             .show()
+    }
+
+    private fun renameApp(app: AppEntry) {
+        val input = EditText(this).apply {
+            setText(displayName(app))
+            setSingleLine()
+            setSelectAllOnFocus(true)
+        }
+        val box = FrameLayout(this)
+        box.setPadding(dp(24), dp(8), dp(24), 0)
+        box.addView(input)
+        val builder = AlertDialog.Builder(this, DIALOG_THEME)
+            .setTitle("Rename " + app.label)
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                val newName = input.text.toString().trim()
+                val names = prefs.customNames.toMutableMap()
+                if (newName.isEmpty() || newName == app.label) names.remove(app.key) else names[app.key] = newName
+                prefs.customNames = names
+                buildTiles(force = true)
+            }
+            .setNegativeButton("Cancel", null)
+        if (prefs.customNames.containsKey(app.key)) {
+            builder.setNeutralButton("Reset name") { _, _ ->
+                prefs.customNames = prefs.customNames - app.key
+                buildTiles(force = true)
+            }
+        }
+        builder.show()
     }
 
     private fun moveFavourite(key: String, delta: Int) {
@@ -478,6 +775,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_MEDIA = 1
+        private const val WEATHER_MS = 30 * 60 * 1000L
         private const val KEY_SETTINGS = "__launcher_settings"
         private const val KEY_SYSTEM = "__android_settings"
     }
