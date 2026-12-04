@@ -105,6 +105,16 @@ class Prefs(context: Context) {
         get() = sp.getInt("screensaverMinutes", 5)
         set(value) { sp.edit().putInt("screensaverMinutes", value).apply() }
 
+    /** "pictures" or "windowswap" */
+    var screensaverStyle: String
+        get() = str("screensaverStyle", "pictures")
+        set(value) = putStr("screensaverStyle", value)
+
+    /** Minutes between automatic new windows in WindowSwap. 0 = off. */
+    var windowSwapMinutes: Int
+        get() = sp.getInt("windowSwapMinutes", 0)
+        set(value) { sp.edit().putInt("windowSwapMinutes", value).apply() }
+
     // ---------- Home screen ----------
 
     var showClock: Boolean

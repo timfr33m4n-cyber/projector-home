@@ -54,6 +54,17 @@ class SettingsActivity : Activity() {
         10 to "10 minutes",
         15 to "15 minutes"
     )
+    private val saverStyles = listOf(
+        "pictures" to "Pictures & clock",
+        "windowswap" to "WindowSwap (a window somewhere in the world)"
+    )
+    private val swapTimes = listOf(
+        0 to "Off",
+        2 to "2 minutes",
+        5 to "5 minutes",
+        10 to "10 minutes",
+        15 to "15 minutes"
+    )
     private val tileSizes = listOf(0 to "Small", 1 to "Medium", 2 to "Large")
     private val columnChoices = (4..8).map { it to "$it per row" }
     private val volumes = listOf(20, 40, 60, 80, 100).map { it to "$it%" }
@@ -156,6 +167,15 @@ class SettingsActivity : Activity() {
         section("Screensaver")
         row("Start screensaver after", label(saverTimes, prefs.screensaverMinutes)) {
             choose("Start screensaver after", saverTimes, prefs.screensaverMinutes) { prefs.screensaverMinutes = it }
+        }
+
+        row("Screensaver style", label(saverStyles, prefs.screensaverStyle)) {
+            choose("Screensaver style", saverStyles, prefs.screensaverStyle) { prefs.screensaverStyle = it }
+        }
+
+        section("WindowSwap")
+        row("New window every", label(swapTimes, prefs.windowSwapMinutes)) {
+            choose("New window every", swapTimes, prefs.windowSwapMinutes) { prefs.windowSwapMinutes = it }
         }
 
         section("Home screen")

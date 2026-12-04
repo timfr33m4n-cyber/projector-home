@@ -69,6 +69,52 @@
 - Hidden while the screensaver is showing (the screensaver clock uses that corner).
 - Also shown on the About row in Launcher settings.
 
+## v1.3 (built): visualiser polish + WindowSwap
+
+### 1. Waveform mode performance
+- Problem: the circular waveform mode is heavy enough to make the scrolling ticker text stutter.
+- Likely causes: drawing up to 1,024 waveform points with thick anti-aliased lines, plus 64 separate spectrum lines, every frame on the same thread as the ticker.
+- Plan:
+  - Thin the waveform to about 256 points and draw the spectrum spokes in one batch.
+  - Drop the extra glow pass, or fake it more cheaply.
+  - If it's still not smooth, move this mode onto the graphics chip like the Tunnel, which already runs smoothly.
+- Goal: the ticker scrolls perfectly smoothly in every mode.
+
+### 2. Tunnel: smoother on the eye
+- Remove the white flashing. The bright rings that flash with the bass and the light at the end that flares with the treble will be toned right down.
+- The beat will show more gently instead: a slight speed surge, a soft warm glow and subtle colour shifts, all eased in and out rather than snapping.
+
+### 3. Tunnel: realistic rock
+- Replace the current pattern with a proper rocky surface: layered, ridged noise for cracks and boulders, with fake lighting (bumps catch the light, crevices go dark).
+- Earthy stone colours (greys, browns and ochres) with only subtle colour tinting from the music, instead of rainbow colours.
+
+### 4. Tunnel: turns
+- The tunnel will curve left, right, up and down as you fly through it, so you see the passage bend away ahead and the view swings round the corners, like Monkey.
+- Gentle, flowing bends with no sudden jerks.
+
+### 5. Tunnel: fog
+- Distance fog like Monkey: the tunnel fades into a coloured mist further ahead, so you can't see right to the end.
+- The fog colour drifts slowly over time and can shift gently with the music.
+
+### 6. WindowSwap tile
+- A new **WindowSwap** tile on the home screen (next to Radio and Visualiser) that opens https://www.window-swap.com/ full screen inside the app: no browser bars, no mouse cursor.
+- Remote:
+  - **OK or ▶:** open a new window (the app presses the site's own "new window" button).
+  - **Back:** return to the home screen.
+- Background MP3 music pauses while it's open, so you hear the window's own sounds. The projector stays awake while it's showing.
+- Optional **auto-swap** to a new window every few minutes (Off / 2 / 5 / 10 / 15 min), set in Launcher settings.
+- Caveats:
+  - The remote shortcut relies on the site's current layout. If WindowSwap redesigns its page, watching still works but the shortcut may need an update.
+  - It relies on the projector's built-in web engine (Android System WebView) to play the videos. If that struggles, the fallback is a tile that opens the site in TVBro.
+
+### 7. WindowSwap as a screensaver option
+- New **Screensaver style** setting:
+  - **Pictures & clock:** the current behaviour.
+  - **WindowSwap:** after the idle time, the home screen fades into a full-screen WindowSwap window, with a small clock in the corner, and swaps to a new window every few minutes.
+- Any button returns to the home screen, as now.
+- Background music keeps playing during the screensaver, with the window's sound muted, so your music isn't drowned out.
+- If there's no internet, or the page fails to load, it falls back to the normal pictures screensaver.
+
 ## Ideas for later
 - Sleep timer
 - Now-playing music tile with fade-in/out

@@ -61,3 +61,4 @@ A USB stick also works: with two folders, for example `Wallpapers` and `Music`. 
 - **Tiles:** hold OK on an app and choose *Rename*. Tile size and tiles per row are in Launcher settings.
 - **Radio:** open the Radio tile. ▲▼ changes station, ◀▶ changes the visuals, OK pauses, and holding OK opens My stations, where you can search for any station.
 - **Visualiser:** the Visualiser tile shows full-screen visuals for your MP3s. ◀▶ changes the style and Back closes it. Allow the Microphone permission when asked so the visuals move with the music (nothing is recorded).
+- **WindowSwap:** the WindowSwap tile opens a window somewhere in the world. OK opens a new one and Back returns home. Settings → WindowSwap can swap windows automatically, and Settings → Screensaver style can use WindowSwap as the screensaver (muted, so your music keeps playing).

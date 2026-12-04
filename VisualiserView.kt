@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.opengl.GLES20
@@ -122,9 +121,9 @@ class VisualiserView(context: Context, private val audio: AudioLevels) : FrameLa
                 val gl = GLSurfaceView(context)
                 gl.setEGLContextClientVersion(2)
                 gl.setRenderer(TunnelRenderer(audio))
-                // Draw at half resolution and scale up, so slower projectors stay smooth.
+                // Draw at reduced resolution and scale up, so slower projectors stay smooth.
                 val dm = resources.displayMetrics
-                gl.holder.setFixedSize(max(320, dm.widthPixels / 2), max(180, dm.heightPixels / 2))
+                gl.holder.setFixedSize(max(320, dm.widthPixels * 2 / 5), max(180, dm.heightPixels * 2 / 5))
                 addView(gl, 0, LayoutParams(MATCH, MATCH))
                 glView = gl
             }
@@ -198,9 +197,10 @@ private class VisCanvas(context: Context, private val audio: AudioLevels) : View
 
     var mode = 0
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val path = Path()
     private val hsv = FloatArray(3)
     private val start = System.currentTimeMillis()
+    private val spokes = FloatArray(AudioLevels.BANDS * 2 * 4)
+    private val wavePoints = FloatArray((WAVE_POINTS - 1) * 4)
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -278,52 +278,72 @@ private class VisCanvas(context: Context, private val audio: AudioLevels) : View
         hsv[1] = 0.7f
         hsv[2] = 1f
         val colour = Color.HSVToColor(hsv)
-
-        // Pulsing ring with the spectrum radiating out of it.
         paint.style = Paint.Style.STROKE
+
+        // Pulsing ring.
         val ringR = h * (0.20f + audio.bass * 0.16f)
         paint.color = colour
         paint.alpha = 110
         paint.strokeWidth = h * 0.006f + audio.mid * h * 0.02f
         c.drawCircle(cx, cy, ringR, paint)
+
+        // Spectrum spokes, drawn in one batch instead of 64 separate lines.
         val n = AudioLevels.BANDS
-        paint.alpha = 190
-        paint.strokeWidth = h * 0.008f
+        val r1 = ringR + h * 0.02f
         for (i in 0 until n * 2) {
             val level = audio.bands[if (i < n) i else 2 * n - 1 - i]
             val angle = i.toFloat() / (2 * n) * 2f * PI.toFloat() + t * 0.2f
-            val r1 = ringR + h * 0.02f
             val r2 = r1 + level * h * 0.18f
-            c.drawLine(cx + cos(angle) * r1, cy + sin(angle) * r1, cx + cos(angle) * r2, cy + sin(angle) * r2, paint)
+            val ca = cos(angle)
+            val sa = sin(angle)
+            val k = i * 4
+            spokes[k] = cx + ca * r1
+            spokes[k + 1] = cy + sa * r1
+            spokes[k + 2] = cx + ca * r2
+            spokes[k + 3] = cy + sa * r2
         }
+        paint.alpha = 190
+        paint.strokeWidth = h * 0.008f
+        c.drawLines(spokes, paint)
 
-        // Oscilloscope line across the middle.
+        // Oscilloscope line: thinned to a fixed number of points, one batch, one pass.
         val wave = audio.wave
-        path.reset()
-        if (wave.size > 1) {
-            val count = wave.size
-            for (i in 0 until count) {
-                val x = w * i / (count - 1)
-                val v = ((wave[i].toInt() and 0xFF) - 128) / 128f
-                val y = cy + v * h * 0.3f
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        val segments = WAVE_POINTS - 1
+        var prevX = 0f
+        var prevY = cy
+        for (i in 0 until WAVE_POINTS) {
+            val x = w * i / segments
+            val y = if (wave.size > 1) {
+                val sample = wave[i * (wave.size - 1) / segments].toInt() and 0xFF
+                cy + (sample - 128) / 128f * h * 0.3f
+            } else {
+                cy
             }
-        } else {
-            path.moveTo(0f, cy)
-            path.lineTo(w, cy)
+            if (i > 0) {
+                val k = (i - 1) * 4
+                wavePoints[k] = prevX
+                wavePoints[k + 1] = prevY
+                wavePoints[k + 2] = x
+                wavePoints[k + 3] = y
+            }
+            prevX = x
+            prevY = y
         }
-        paint.color = Color.WHITE
-        paint.alpha = 60
-        paint.strokeWidth = h * 0.014f
-        c.drawPath(path, paint)
         paint.color = colour
-        paint.strokeWidth = h * 0.004f
-        c.drawPath(path, paint)
+        paint.strokeWidth = h * 0.005f
+        c.drawLines(wavePoints, paint)
         paint.style = Paint.Style.FILL
+    }
+
+    companion object {
+        private const val WAVE_POINTS = 256
     }
 }
 
-/** An original audio-reactive rocky tunnel, drawn on the graphics chip. */
+/**
+ * An original audio-reactive rocky tunnel that bends and turns, with fog.
+ * Drawn on the graphics chip.
+ */
 private class TunnelRenderer(private val audio: AudioLevels) : GLSurfaceView.Renderer {
 
     private var program = 0
@@ -331,12 +351,17 @@ private class TunnelRenderer(private val audio: AudioLevels) : GLSurfaceView.Ren
     private var uRes = 0
     private var uTime = 0
     private var uDepth = 0
+    private var uCam = 0
+    private var uTan = 0
+    private var uRoll = 0
     private var uBass = 0
     private var uMid = 0
-    private var uTreble = 0
     private var width = 1
     private var height = 1
-    private var depth = 0f
+    private var depth = 0.0
+    private var roll = 0f
+    private var bass = 0f
+    private var mid = 0f
     private val start = System.nanoTime()
     private var last = start
 
@@ -355,9 +380,11 @@ private class TunnelRenderer(private val audio: AudioLevels) : GLSurfaceView.Ren
         uRes = GLES20.glGetUniformLocation(program, "uRes")
         uTime = GLES20.glGetUniformLocation(program, "uTime")
         uDepth = GLES20.glGetUniformLocation(program, "uDepth")
+        uCam = GLES20.glGetUniformLocation(program, "uCam")
+        uTan = GLES20.glGetUniformLocation(program, "uTan")
+        uRoll = GLES20.glGetUniformLocation(program, "uRoll")
         uBass = GLES20.glGetUniformLocation(program, "uBass")
         uMid = GLES20.glGetUniformLocation(program, "uMid")
-        uTreble = GLES20.glGetUniformLocation(program, "uTreble")
         last = System.nanoTime()
     }
 
@@ -373,22 +400,43 @@ private class TunnelRenderer(private val audio: AudioLevels) : GLSurfaceView.Ren
         val dt = ((now - last) / 1e9).toFloat().coerceIn(0f, 0.1f)
         last = now
         val t = (((now - start) / 1e9) % 3600.0).toFloat()
-        // Fly faster when the bass hits. Wraps at 2000*pi so every pattern lines up.
-        depth = (depth + dt * (1.0f + audio.bass * 5f + audio.mid * 1.5f)) % 6283.185f
+
+        // Ease the music in and out so nothing snaps or flashes.
+        val ease = (dt * 2.5f).coerceAtMost(1f)
+        bass += (audio.bass - bass) * ease
+        mid += (audio.mid - mid) * ease
+
+        depth += dt * (1.6 + bass * 2.2)
+        if (depth > 20000.0) depth -= 20000.0
+
+        // Follow the bending path, and bank gently into the turns.
+        val camX = pathX(depth)
+        val camY = pathY(depth)
+        val tanX = dPathX(depth)
+        val tanY = dPathY(depth)
+        roll += ((-tanX * 0.9).toFloat() - roll) * (dt * 1.5f).coerceAtMost(1f)
 
         GLES20.glClearColor(0f, 0f, 0f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         GLES20.glUseProgram(program)
         GLES20.glUniform2f(uRes, width.toFloat(), height.toFloat())
         GLES20.glUniform1f(uTime, t)
-        GLES20.glUniform1f(uDepth, depth)
-        GLES20.glUniform1f(uBass, audio.bass)
-        GLES20.glUniform1f(uMid, audio.mid)
-        GLES20.glUniform1f(uTreble, audio.treble)
+        GLES20.glUniform1f(uDepth, depth.toFloat())
+        GLES20.glUniform2f(uCam, camX.toFloat(), camY.toFloat())
+        GLES20.glUniform2f(uTan, tanX.toFloat(), tanY.toFloat())
+        GLES20.glUniform1f(uRoll, roll)
+        GLES20.glUniform1f(uBass, bass)
+        GLES20.glUniform1f(uMid, mid)
         GLES20.glEnableVertexAttribArray(aPos)
         GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 0, quad)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
+
+    // Must match path() in the shader.
+    private fun pathX(z: Double) = Math.sin(z * 0.11) * 2.2 + Math.sin(z * 0.047) * 1.5
+    private fun pathY(z: Double) = Math.cos(z * 0.083) * 1.4 + Math.sin(z * 0.031) * 1.0
+    private fun dPathX(z: Double) = Math.cos(z * 0.11) * 0.242 + Math.cos(z * 0.047) * 0.0705
+    private fun dPathY(z: Double) = -Math.sin(z * 0.083) * 0.1162 + Math.cos(z * 0.031) * 0.031
 
     private fun compile(type: Int, source: String): Int {
         val shader = GLES20.glCreateShader(type)
@@ -422,12 +470,22 @@ precision mediump float;
 uniform vec2 uRes;
 uniform float uTime;
 uniform float uDepth;
+uniform vec2 uCam;
+uniform vec2 uTan;
+uniform float uRoll;
 uniform float uBass;
 uniform float uMid;
-uniform float uTreble;
+
+// The centre line of the tunnel: gentle bends left, right, up and down.
+vec2 path(float z) {
+  return vec2(sin(z * 0.11) * 2.2 + sin(z * 0.047) * 1.5,
+              cos(z * 0.083) * 1.4 + sin(z * 0.031) * 1.0);
+}
 
 float hash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
 }
 
 // Smooth noise that wraps around the tunnel wall without a seam.
@@ -444,26 +502,51 @@ float noise(vec2 p, float period) {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+// Rock surface: big lumps, sharp ridged cracks and fine grit.
+float rock(vec2 uv) {
+  float big = noise(uv, 8.0);
+  float cracks = 1.0 - abs(noise(uv * 2.0, 16.0) * 2.0 - 1.0);
+  float grit = noise(uv * 4.0, 32.0);
+  return big * 0.55 + cracks * 0.3 + grit * 0.15;
+}
+
 void main() {
   vec2 p = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
-  p -= 0.18 * vec2(sin(uTime * 0.37), cos(uTime * 0.29));
-  float r = length(p);
-  float a = atan(p.y, p.x) / 6.28318 + 0.5;
-  float z = 0.35 / max(r, 0.001) + uDepth;
-  float spin = a + uTime * 0.03 + 0.08 * sin(z * 0.5);
+  float cr = cos(uRoll);
+  float sr = sin(uRoll);
+  p = vec2(cr * p.x - sr * p.y, sr * p.x + cr * p.y);
 
-  vec2 uv = vec2(spin * 16.0, z * 2.0);
-  float rock = noise(uv, 16.0) * 0.6 + noise(uv * 2.0, 32.0) * 0.3 + noise(uv * 4.0, 64.0) * 0.1;
+  // Work out how far down the bending tunnel this pixel is looking.
+  float z = 1.0 / max(length(p), 0.001);
+  for (int i = 0; i < 5; i++) {
+    vec2 bend = (path(uDepth + z) - uCam - uTan * z) / z;
+    z = clamp(1.0 / max(length(p - bend), 0.001), 0.05, 60.0);
+  }
+  vec2 centre = (path(uDepth + z) - uCam - uTan * z) / z;
+  vec2 q = p - centre;
+  float around = atan(q.y, q.x) / 6.28318 + 0.5;
+  vec2 uv = vec2(around * 8.0, (uDepth + z) * 1.1);
 
-  float rings = 0.5 + 0.5 * sin(z * 3.0);
-  vec3 base = 0.55 + 0.45 * cos(vec3(0.0, 2.1, 4.2) + z * 0.3 + uTime * 0.12 + uMid * 2.0);
-  vec3 col = base * (0.35 + 0.9 * rock) * (0.7 + 0.3 * rings);
+  // Lumpy rock lit by a lamp: bumps catch the light, crevices go dark.
+  float h = rock(uv);
+  float hx = rock(uv + vec2(0.05, 0.0));
+  float hy = rock(uv + vec2(0.0, 0.05));
+  float light = clamp(0.6 + (h - hx) * 6.0 + (h - hy) * 4.0, 0.15, 1.6);
 
-  float seam = smoothstep(0.92, 1.0, rings) * (0.4 + 1.6 * uBass);
-  col += vec3(1.0, 0.85, 0.6) * seam;
+  vec3 stone = mix(vec3(0.24, 0.21, 0.19), vec3(0.52, 0.44, 0.34), smoothstep(0.25, 0.8, h));
+  stone = mix(stone, vec3(0.42, 0.40, 0.38), noise(uv * 0.5, 4.0) * 0.4);
+  vec3 col = stone * light;
+  col *= smoothstep(0.12, 0.55, h) * 0.8 + 0.2;
 
-  col *= smoothstep(0.0, 0.5, r) * 1.2;
-  col += vec3(0.9, 0.95, 1.0) * pow(max(0.0, 1.0 - r * 6.0), 2.0) * (0.5 + uTreble);
+  // The lamp fades with distance; the beat adds a soft warm glow nearby.
+  col *= 1.6 / (1.0 + z * z * 0.04);
+  col += vec3(0.20, 0.10, 0.03) * uBass / (1.0 + z * 0.5);
+  col *= 1.0 + vec3(0.06, 0.03, -0.03) * uMid;
+
+  // Fog that hides the far end and slowly drifts through colours.
+  vec3 fogCol = vec3(0.16, 0.20, 0.26) + 0.10 * cos(vec3(0.0, 2.0, 4.0) + uTime * 0.04);
+  float fog = 1.0 - exp(-z * 0.11);
+  col = mix(col, fogCol, fog);
   gl_FragColor = vec4(col, 1.0);
 }
 """

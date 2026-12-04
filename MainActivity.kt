@@ -23,6 +23,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.webkit.WebView
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -65,6 +66,10 @@ class MainActivity : Activity() {
     private var currentTrack: String? = null
     private var vis: VisualiserView? = null
     private var visAudio: AudioLevels? = null
+    private var saverWeb: WebView? = null
+    private var saverWebBox: FrameLayout? = null
+    private var saverWebSince = 0L
+    private val saverWebTick = Runnable { tickWebSaver() }
 
     private var apps: List<AppEntry> = emptyList()
     private val tileViews = HashMap<String, View>()
@@ -363,13 +368,68 @@ class MainActivity : Activity() {
         screensaverOn = true
         scroll.animate().alpha(0f).setDuration(800).start()
         footer.animate().alpha(0f).setDuration(800).start()
+        if (prefs.screensaverStyle == "windowswap" && startWebSaver()) return
+        showPictureSaver()
+    }
+
+    private fun showPictureSaver() {
         scrim.animate().alpha(0.4f).setDuration(800).start()
         saverOverlay.visibility = View.VISIBLE
         saverOverlay.animate().alpha(1f).setDuration(800).start()
     }
 
+    /** WindowSwap screensaver: muted, so background music carries on. Returns false if it can't start. */
+    private fun startWebSaver(): Boolean {
+        val web = WindowSwapWeb.create(this, muted = true) {
+            // No internet or the page failed: fall back to the pictures screensaver.
+            if (screensaverOn && saverWeb != null) {
+                stopWebSaver()
+                showPictureSaver()
+            }
+        } ?: return false
+
+        val box = FrameLayout(this)
+        box.setBackgroundColor(Color.BLACK)
+        box.addView(web, FrameLayout.LayoutParams(MATCH, MATCH))
+        val smallClock = clock(30f)
+        val clockParams = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END)
+        clockParams.setMargins(0, dp(20), dp(32), 0)
+        box.addView(smallClock, clockParams)
+        box.alpha = 0f
+        root.addView(box, FrameLayout.LayoutParams(MATCH, MATCH))
+        box.animate().alpha(1f).setDuration(1500).start()
+
+        saverWeb = web
+        saverWebBox = box
+        saverWebSince = System.currentTimeMillis()
+        handler.postDelayed(saverWebTick, 1000)
+        return true
+    }
+
+    private fun tickWebSaver() {
+        val web = saverWeb ?: return
+        WindowSwapWeb.mute(web)
+        val minutes = if (prefs.windowSwapMinutes > 0) prefs.windowSwapMinutes else 5
+        if (System.currentTimeMillis() - saverWebSince > minutes * 60_000L) {
+            saverWebSince = System.currentTimeMillis()
+            WindowSwapWeb.newWindow(web)
+        }
+        handler.postDelayed(saverWebTick, 2000)
+    }
+
+    private fun stopWebSaver() {
+        handler.removeCallbacks(saverWebTick)
+        val box = saverWebBox
+        val web = saverWeb
+        saverWebBox = null
+        saverWeb = null
+        if (box != null) root.removeView(box)
+        web?.destroy()
+    }
+
     private fun exitScreensaver(animate: Boolean) {
         screensaverOn = false
+        stopWebSaver()
         val duration = if (animate) 300L else 0L
         scroll.animate().alpha(1f).setDuration(duration).start()
         footer.animate().alpha(0.75f).setDuration(duration).start()
@@ -591,6 +651,9 @@ class MainActivity : Activity() {
         favs.forEach { favTiles.add(appTile(it, tileH, top = true)) }
         favTiles.add(bannerTile(KEY_RADIO, "Radio", BannerDrawable("📻", "Radio", 0xFF8E24AA.toInt(), 0xFF283593.toInt()), tileH) {
             startActivity(Intent(this, RadioActivity::class.java))
+        })
+        favTiles.add(bannerTile(KEY_WINDOWSWAP, "WindowSwap", BannerDrawable("🌍", "WindowSwap", 0xFF0277BD.toInt(), 0xFF004D40.toInt()), tileH) {
+            startActivity(Intent(this, WindowSwapActivity::class.java))
         })
         favTiles.add(bannerTile(KEY_VISUALISER, "Music visualiser", BannerDrawable("🌀", "Visualiser", 0xFF00897B.toInt(), 0xFF1A237E.toInt()), tileH) {
             openVisualiser()
@@ -928,6 +991,7 @@ class MainActivity : Activity() {
         private const val REQUEST_AUDIO = 2
         private const val KEY_RADIO = "__radio"
         private const val KEY_VISUALISER = "__visualiser"
+        private const val KEY_WINDOWSWAP = "__windowswap"
         private const val WEATHER_MS = 30 * 60 * 1000L
         private const val KEY_SETTINGS = "__launcher_settings"
         private const val KEY_SYSTEM = "__android_settings"
