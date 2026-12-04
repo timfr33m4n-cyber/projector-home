@@ -205,7 +205,7 @@ class SettingsActivity : Activity() {
         section("System")
         row("Android settings", "Open the projector's own settings") { open(Intent(Settings.ACTION_SETTINGS)) }
         row("Change default home app", "Pick a different home screen") { open(Intent(Settings.ACTION_HOME_SETTINGS)) }
-        row("About", "Projector Home " + versionName()) { }
+        row("About", "Projector Home v" + versionName() + "   ·   Made by Claude and Bimmy ©2026") { }
 
         val target = if (focusIndex in 0 until list.childCount) list.getChildAt(focusIndex) else firstRow
         target?.requestFocus()

@@ -2,6 +2,7 @@ package com.projectorhome.launcher
 
 import android.content.Context
 import android.os.Environment
+import org.json.JSONArray
 import org.json.JSONObject
 
 class Prefs(context: Context) {
@@ -136,6 +137,36 @@ class Prefs(context: Context) {
             emptyMap()
         }
         set(value) = putStr("customNames", JSONObject(value).toString())
+
+    // ---------- Radio and visuals ----------
+
+    var radioStations: List<Station>
+        get() {
+            val saved = str("radioStations", "")
+            if (saved.isEmpty()) return Radio.PRESETS
+            return try {
+                val arr = JSONArray(saved)
+                val list = ArrayList<Station>()
+                for (i in 0 until arr.length()) list.add(Station.fromJson(arr.getJSONObject(i)))
+                list
+            } catch (e: Exception) {
+                Radio.PRESETS
+            }
+        }
+        set(value) {
+            val arr = JSONArray()
+            value.forEach { arr.put(it.toJson()) }
+            putStr("radioStations", arr.toString())
+        }
+
+    var radioIndex: Int
+        get() = sp.getInt("radioIndex", 0)
+        set(value) { sp.edit().putInt("radioIndex", value).apply() }
+
+    /** 0 Ident, 1 Graphic EQ, 2 Waveform, 3 Tunnel */
+    var visMode: Int
+        get() = sp.getInt("visMode", 0)
+        set(value) { sp.edit().putInt("visMode", value).apply() }
 
     // ---------- Wi-Fi transfer ----------
 

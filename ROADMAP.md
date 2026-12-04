@@ -36,9 +36,41 @@
 - Needs the INTERNET permission (for weather and Bing).
 - Existing settings and favourites carry over. Install over the top as usual.
 
+### 1.1.x fixes (built)
+- Wi-Fi upload page: the Music tab now lets iPhones pick MP3s from the Files app.
+
+## v1.2 (built)
+
+### 1. Internet radio (its own app tile)
+- A separate **Radio** tile on the home screen that opens a full-screen radio player.
+- Station search using the free Radio Browser directory (no account): search by name, country or genre, like the weather location search.
+- Save favourite stations. A few UK/BBC stations preset to start with.
+- Station logo from the directory, and "now playing" track info from the stream where the station provides it.
+- Remote: Up/Down to change station, OK for play/pause, hold OK for My stations & search, Left/Right to switch visual mode, Back to exit.
+- Background MP3 music pauses while the radio is playing.
+
+### 2. Full-screen visualiser (radio and MP3s)
+- **Only starts when you choose it.** Never starts automatically.
+- Available from the Radio screen, and for MP3s from the new Visualiser tile on the home screen.
+- All four modes, switchable with Left/Right on the remote:
+  1. **Ident:** large station logo or album art, clock, and scrolling track/station text along the bottom, like a TV channel ident.
+  2. **Graphic EQ:** bouncing frequency bars with peak dots.
+  3. **Waveform:** oscilloscope line and/or circular pulsing wave.
+  4. **Tunnel:** an original audio-reactive psychedelic tunnel in the spirit of Geiss's Monkey (Winamp). Twisting glowing passageways, colour and speed pulsing to the beat. Monkey itself can't run on Android (closed-source Windows/DirectX), so this is our own version.
+- Runs on the graphics chip (OpenGL) for smooth animation, at reduced resolution if the projector struggles.
+- Remembers the last mode used.
+- Needs the "record audio" permission. Android requires it to let the app see the sound it's playing. Nothing is recorded or sent anywhere.
+- **Stretch goal (later):** MilkDrop presets via the open-source projectM engine.
+
+### 3. Version and credits footer
+- Bottom-left of the home screen, small and subtle:
+  - The version number, e.g. `Projector Home v1.2.15`
+  - `Made by Claude and Bimmy ©2026`
+- Hidden while the screensaver is showing (the screensaver clock uses that corner).
+- Also shown on the About row in Launcher settings.
+
 ## Ideas for later
 - Sleep timer
-- Internet radio
 - Now-playing music tile with fade-in/out
 - Custom pictures for apps without a banner
 - Quick toggles (Wi-Fi, Bluetooth, volume)

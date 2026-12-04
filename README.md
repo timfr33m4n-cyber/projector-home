@@ -59,3 +59,5 @@ A USB stick also works: with two folders, for example `Wallpapers` and `Music`. 
 - **Weather:** in Launcher settings → Weather → Location, search for your town.
 - **Screensaver:** after a few minutes without button presses, only the pictures, clock and weather stay on screen. Press any button to come back.
 - **Tiles:** hold OK on an app and choose *Rename*. Tile size and tiles per row are in Launcher settings.
+- **Radio:** open the Radio tile. ▲▼ changes station, ◀▶ changes the visuals, OK pauses, and holding OK opens My stations, where you can search for any station.
+- **Visualiser:** the Visualiser tile shows full-screen visuals for your MP3s. ◀▶ changes the style and Back closes it. Allow the Microphone permission when asked so the visuals move with the music (nothing is recorded).

@@ -5,7 +5,7 @@ import android.media.MediaPlayer
 import java.io.File
 
 /** Plays every audio file in a folder on a loop. */
-class MusicPlayer(private val onTrackChanged: (String?) -> Unit) {
+class MusicPlayer(private val sessionId: Int, private val onTrackChanged: (String?) -> Unit) {
     private var player: MediaPlayer? = null
     private var tracks: List<File> = emptyList()
     private var index = 0
@@ -14,6 +14,8 @@ class MusicPlayer(private val onTrackChanged: (String?) -> Unit) {
     private var shuffle = true
     private var volume = 0.6f
     private var playing = false
+
+    val isPlaying: Boolean get() = playing
 
     fun start(dir: String, shuffle: Boolean, volumePercent: Int) {
         volume = volumePercent.coerceIn(0, 100) / 100f
@@ -82,6 +84,8 @@ class MusicPlayer(private val onTrackChanged: (String?) -> Unit) {
         val file = tracks[index % tracks.size]
         val mp = MediaPlayer()
         try {
+            // A fixed session lets the visualiser keep listening from one song to the next.
+            if (sessionId > 0) mp.audioSessionId = sessionId
             mp.setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)

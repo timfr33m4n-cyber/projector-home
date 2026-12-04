@@ -1,12 +1,16 @@
 package com.projectorhome.launcher
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -18,6 +22,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -54,6 +59,12 @@ class MainActivity : Activity() {
     private lateinit var saverOverlay: LinearLayout
     private lateinit var saverWeather: TextView
     private lateinit var caption: TextView
+    private lateinit var root: FrameLayout
+    private lateinit var footer: TextView
+    private var musicSession = 0
+    private var currentTrack: String? = null
+    private var vis: VisualiserView? = null
+    private var visAudio: AudioLevels? = null
 
     private var apps: List<AppEntry> = emptyList()
     private val tileViews = HashMap<String, View>()
@@ -74,7 +85,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
 
-        val root = FrameLayout(this)
+        root = FrameLayout(this)
         val bgA = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         val bgB = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0f }
         root.addView(bgA, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -134,6 +145,14 @@ class MainActivity : Activity() {
         captionParams.setMargins(0, 0, dp(24), dp(16))
         root.addView(caption, captionParams)
 
+        footer = text(12f).apply {
+            alpha = 0.75f
+            text = "Projector Home v" + versionName() + "\nMade by Claude and Bimmy ©2026"
+        }
+        val footerParams = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.START)
+        footerParams.setMargins(dp(24), 0, 0, dp(14))
+        root.addView(footer, footerParams)
+
         setContentView(root)
 
         slideshow = Slideshow(
@@ -144,7 +163,12 @@ class MainActivity : Activity() {
             },
             { file -> showCaption(file) }
         )
-        music = MusicPlayer { name -> nowPlaying.text = if (name == null) "" else "♪  $name" }
+        musicSession = (getSystemService(Context.AUDIO_SERVICE) as AudioManager).generateAudioSessionId()
+        music = MusicPlayer(musicSession) { name ->
+            currentTrack = name
+            nowPlaying.text = if (name == null) "" else "♪  $name"
+            updateVisualiserText()
+        }
         slideshow.showDefault()
     }
 
@@ -175,6 +199,12 @@ class MainActivity : Activity() {
         music.pause()
     }
 
+    override fun onStop() {
+        super.onStop()
+        // Not in onPause: the permission pop-up pauses the screen without leaving it.
+        closeVisualiser()
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         slideshow.stop()
@@ -186,11 +216,12 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        startMedia()
+        if (requestCode == REQUEST_AUDIO) attachVisualiserAudio(quiet = false) else startMedia()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        closeVisualiser()
         if (screensaverOn) exitScreensaver(animate = true)
         goToTop() // Home pressed while already home
     }
@@ -201,6 +232,15 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_VOLUME_MUTE) {
+            return super.dispatchKeyEvent(event)
+        }
+        val v = vis
+        if (v != null) {
+            handleVisualiserKey(v, event)
+            return true
+        }
         if (screensaverOn) {
             // Any button just wakes the screen; it doesn't also open anything.
             if (event.action == KeyEvent.ACTION_UP) exitScreensaver(animate = true)
@@ -315,13 +355,14 @@ class MainActivity : Activity() {
     }
 
     private fun enterScreensaver() {
-        if (!resumed || screensaverOn) return
+        if (!resumed || screensaverOn || vis != null) return
         if (!hasWindowFocus()) {
             resetIdle() // A menu is open; try again later.
             return
         }
         screensaverOn = true
         scroll.animate().alpha(0f).setDuration(800).start()
+        footer.animate().alpha(0f).setDuration(800).start()
         scrim.animate().alpha(0.4f).setDuration(800).start()
         saverOverlay.visibility = View.VISIBLE
         saverOverlay.animate().alpha(1f).setDuration(800).start()
@@ -331,6 +372,7 @@ class MainActivity : Activity() {
         screensaverOn = false
         val duration = if (animate) 300L else 0L
         scroll.animate().alpha(1f).setDuration(duration).start()
+        footer.animate().alpha(0.75f).setDuration(duration).start()
         scrim.animate().alpha(1f).setDuration(duration).start()
         saverOverlay.animate().alpha(0f).setDuration(duration)
             .withEndAction { if (!screensaverOn) saverOverlay.visibility = View.GONE }
@@ -547,6 +589,12 @@ class MainActivity : Activity() {
         sectionTitle(if (favs.isEmpty()) "Favourites  ·  hold OK on any app to add it here" else "Favourites")
         val favTiles = ArrayList<View>()
         favs.forEach { favTiles.add(appTile(it, tileH, top = true)) }
+        favTiles.add(bannerTile(KEY_RADIO, "Radio", BannerDrawable("📻", "Radio", 0xFF8E24AA.toInt(), 0xFF283593.toInt()), tileH) {
+            startActivity(Intent(this, RadioActivity::class.java))
+        })
+        favTiles.add(bannerTile(KEY_VISUALISER, "Music visualiser", BannerDrawable("🌀", "Visualiser", 0xFF00897B.toInt(), 0xFF1A237E.toInt()), tileH) {
+            openVisualiser()
+        })
         favTiles.add(actionTile(KEY_SETTINGS, "Launcher settings", android.R.drawable.ic_menu_preferences, tileH) {
             startActivity(Intent(this, SettingsActivity::class.java))
         })
@@ -608,6 +656,12 @@ class MainActivity : Activity() {
                 false
             }
         }
+        return tile
+    }
+
+    private fun bannerTile(key: String, label: String, banner: Drawable, tileH: Int, action: () -> Unit): View {
+        val tile = makeTile(key, label, banner, null, tileH, top = true)
+        tile.setOnClickListener { action() }
         return tile
     }
 
@@ -768,6 +822,102 @@ class MainActivity : Activity() {
         }
     }
 
+    // ---------- Music visualiser ----------
+
+    private fun openVisualiser() {
+        if (vis != null) return
+        if (screensaverOn) exitScreensaver(animate = false)
+        handler.removeCallbacks(idleRunnable)
+        val levels = AudioLevels()
+        val v = VisualiserView(this, levels)
+        v.setMode(prefs.visMode)
+        root.addView(v, FrameLayout.LayoutParams(MATCH, MATCH))
+        vis = v
+        visAudio = levels
+        updateVisualiserText()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        v.showHint("◀ ▶  visuals      OK  pause      ⏭  next song      BACK  close", 7000)
+        if (hasAudioPermission()) {
+            attachVisualiserAudio(quiet = false)
+        } else if (Build.VERSION.SDK_INT >= 23) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_AUDIO)
+        }
+    }
+
+    private fun closeVisualiser() {
+        val v = vis ?: return
+        v.onPause()
+        root.removeView(v)
+        visAudio?.release()
+        vis = null
+        visAudio = null
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        lastFocusedKey?.let { tileViews[it] }?.requestFocus()
+        resetIdle()
+    }
+
+    private fun hasAudioPermission(): Boolean =
+        Build.VERSION.SDK_INT < 23 || checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun attachVisualiserAudio(quiet: Boolean) {
+        val levels = visAudio ?: return
+        val v = vis ?: return
+        if (!hasAudioPermission()) {
+            if (!quiet) v.showHint("The visuals can't follow the music until the Microphone permission is allowed.", 8000)
+            return
+        }
+        if (!levels.attach(musicSession) && !quiet && currentTrack != null) {
+            v.showHint("Couldn't connect the visuals to the music on this projector.", 6000)
+        }
+    }
+
+    private fun updateVisualiserText() {
+        val v = vis ?: return
+        val track = currentTrack
+        if (track == null) {
+            v.setStationName("Music")
+            v.setTicker("No music playing. Choose a music source in Launcher settings, or try the Radio.")
+        } else {
+            v.setStationName(track)
+            v.setTicker("♪  " + track + if (music.isPlaying) "" else "   ·   Paused")
+            if (visAudio?.isListening == false) attachVisualiserAudio(quiet = true)
+        }
+    }
+
+    private fun handleVisualiserKey(v: VisualiserView, event: KeyEvent) {
+        if (event.action == KeyEvent.ACTION_UP) {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) closeVisualiser()
+            return
+        }
+        if (event.action != KeyEvent.ACTION_DOWN) return
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                v.setMode(v.mode - 1)
+                prefs.visMode = v.mode
+            }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                v.setMode(v.mode + 1)
+                prefs.visMode = v.mode
+            }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                if (event.repeatCount == 0) {
+                    music.toggle()
+                    updateVisualiserText()
+                }
+            }
+            KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (event.repeatCount == 0) music.next()
+            }
+        }
+    }
+
+    private fun versionName(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+    } catch (e: Exception) {
+        ""
+    }
+
     private fun goToTop() {
         scroll.smoothScrollTo(0, 0)
         firstTile?.requestFocus()
@@ -775,6 +925,9 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_MEDIA = 1
+        private const val REQUEST_AUDIO = 2
+        private const val KEY_RADIO = "__radio"
+        private const val KEY_VISUALISER = "__visualiser"
         private const val WEATHER_MS = 30 * 60 * 1000L
         private const val KEY_SETTINGS = "__launcher_settings"
         private const val KEY_SYSTEM = "__android_settings"
