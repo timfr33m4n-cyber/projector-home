@@ -62,3 +62,5 @@ A USB stick also works: with two folders, for example `Wallpapers` and `Music`. 
 - **Radio:** open the Radio tile. ▲▼ changes station, ◀▶ changes the visuals, OK pauses, and holding OK opens My stations, where you can search for any station.
 - **Visualiser:** the Visualiser tile shows full-screen visuals for your MP3s. ◀▶ changes the style and Back closes it. Allow the Microphone permission when asked so the visuals move with the music (nothing is recorded).
 - **WindowSwap:** the WindowSwap tile opens a window somewhere in the world. OK opens a new one and Back returns home. Settings → WindowSwap can swap windows automatically, and Settings → Screensaver style can use WindowSwap as the screensaver (muted, so your music keeps playing).
+- **Magazines:** read magazines from archive.org as two-page spreads with page-turn animation. Add them with Search in the Magazines tile, or paste archive.org links on the Wi-Fi page's Magazines tab. ◀▶ turns pages, ▲▼ jumps 10 pages, OK zooms in, and Play/Pause starts or stops the auto page turn.
+- **WindowSwap sound:** ▲▼ switches the sound on or off while watching.

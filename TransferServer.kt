@@ -123,6 +123,8 @@ class TransferServer(private val context: Context, private val onChanged: (Strin
                 method == "GET" && path == "/file" -> serveFile(out, query)
                 method == "POST" && path == "/upload" -> upload(out, input, headers, query)
                 method == "POST" && path == "/delete" -> delete(out, query)
+                method == "POST" && path == "/magazines/add" -> addMagazine(out, query)
+                method == "POST" && path == "/magazines/remove" -> removeMagazine(out, query)
                 else -> send(out, 404, "text/plain", "Not found".toByteArray())
             }
             out.flush()
@@ -185,6 +187,9 @@ class TransferServer(private val context: Context, private val onChanged: (Strin
             }
             result.put(kind, arr)
         }
+        val mags = JSONArray()
+        for (m in MagazineStore(context).all()) mags.put(m.toJson())
+        result.put("magazines", mags)
         result.put("pictureSource", prefs.pictureSource)
         result.put("musicSource", prefs.musicSource)
         return result.toString()
@@ -240,6 +245,36 @@ class TransferServer(private val context: Context, private val onChanged: (Strin
         send(out, 200, "application/json", "{\"ok\":true}".toByteArray())
     }
 
+    private fun addMagazine(out: OutputStream, query: Map<String, String>) {
+        val id = Archive.idFromLink(query["link"] ?: "")
+        if (id == null) {
+            send(out, 400, "text/plain; charset=utf-8", "That doesn't look like an archive.org link".toByteArray())
+            return
+        }
+        try {
+            val magazine = Archive.lookup(id)
+            MagazineStore(context).add(magazine)
+            onChanged("magazines")
+            val body = JSONObject().put("ok", true).put("title", magazine.title).toString()
+            send(out, 200, "application/json; charset=utf-8", body.toByteArray())
+        } catch (e: MagazineUnavailable) {
+            send(out, 400, "text/plain; charset=utf-8", (e.message ?: "That item can't be shown").toByteArray())
+        } catch (e: Exception) {
+            send(out, 502, "text/plain; charset=utf-8", "The projector couldn't reach archive.org".toByteArray())
+        }
+    }
+
+    private fun removeMagazine(out: OutputStream, query: Map<String, String>) {
+        val id = query["id"]
+        if (id.isNullOrEmpty()) {
+            send(out, 400, "text/plain", "Bad request".toByteArray())
+            return
+        }
+        MagazineStore(context).remove(id)
+        onChanged("magazines")
+        send(out, 200, "application/json", "{\"ok\":true}".toByteArray())
+    }
+
     private fun serveFile(out: OutputStream, query: Map<String, String>) {
         val kind = kindOf(query)
         val name = safeName(query["name"])
@@ -270,6 +305,7 @@ class TransferServer(private val context: Context, private val onChanged: (Strin
             400 -> "Bad Request"
             404 -> "Not Found"
             415 -> "Unsupported Media Type"
+            502 -> "Bad Gateway"
             else -> "Error"
         }
         val header = "HTTP/1.1 " + code + " " + status +

@@ -65,6 +65,13 @@ class SettingsActivity : Activity() {
         10 to "10 minutes",
         15 to "15 minutes"
     )
+    private val autoTurnTimes = listOf(
+        0 to "Off",
+        10 to "10 seconds",
+        20 to "20 seconds",
+        30 to "30 seconds",
+        60 to "1 minute"
+    )
     private val tileSizes = listOf(0 to "Small", 1 to "Medium", 2 to "Large")
     private val columnChoices = (4..8).map { it to "$it per row" }
     private val volumes = listOf(20, 40, 60, 80, 100).map { it to "$it%" }
@@ -176,6 +183,16 @@ class SettingsActivity : Activity() {
         section("WindowSwap")
         row("New window every", label(swapTimes, prefs.windowSwapMinutes)) {
             choose("New window every", swapTimes, prefs.windowSwapMinutes) { prefs.windowSwapMinutes = it }
+        }
+
+        row("WindowSwap sound", onOff(prefs.windowSwapSound) + "   (▲ ▼ also switches it while watching)") {
+            prefs.windowSwapSound = !prefs.windowSwapSound
+            build()
+        }
+
+        section("Magazines")
+        row("Auto page turn", label(autoTurnTimes, prefs.magazineAutoTurn)) {
+            choose("Auto page turn", autoTurnTimes, prefs.magazineAutoTurn) { prefs.magazineAutoTurn = it }
         }
 
         section("Home screen")

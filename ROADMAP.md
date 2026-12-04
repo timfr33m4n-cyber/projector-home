@@ -115,6 +115,51 @@
 - Background music keeps playing during the screensaver, with the window's sound muted, so your music isn't drowned out.
 - If there's no internet, or the page fails to load, it falls back to the normal pictures screensaver.
 
+### 1.3.1 fix (built)
+- WindowSwap now opens https://www.window-swap.com/Window directly, and a new window means reloading that page (found by Bimmy). Videos start by themselves.
+
+## v1.4 (built)
+
+### 1. WindowSwap tile: sound on
+- Problem: in the WindowSwap tile, windows start muted and there's no way to unmute them with the remote.
+- Likely cause: the site starts its videos muted on purpose, because browsers only allow silent videos to autoplay, and expects a click on its own sound button.
+- Plan:
+  - In the tile (not the screensaver), the app unmutes the video automatically once it starts, and again after every new window.
+  - A remote control for sound: **▲ / ▼ or Play/Pause toggles mute**, with a small 🔊 / 🔇 indicator.
+  - The app remembers your choice, so if you prefer windows muted, they stay muted.
+- The WindowSwap screensaver stays muted as now, so your background music isn't drowned out.
+
+### 2. Magazines tile: our own archive.org magazine reader
+- A new **Magazines** tile on the home screen.
+- Uses archive.org's free, open services to fetch each issue's scanned pages directly (no web page wrapping). Example issue: https://archive.org/details/tv-times-dec-06-jan-07
+
+**Library screen**
+- A grid of cover thumbnails (from archive.org) for every saved magazine, with title and date.
+- Shows "continue from page X" on issues you've started.
+- Hold OK on a cover: remove from library, or start from the beginning.
+
+**Adding magazines (both ways)**
+- **Paste a link:** a new **Magazines** tab on the Wi-Fi upload page. Paste any archive.org link (e.g. `archive.org/details/...`, including links with `/page/...`), and it appears in the library straight away.
+- **Search:** a search box in the Magazines tile (e.g. "TV Times 1986"). It searches archive.org's texts and magazines, shows results with covers, and OK adds one to the library.
+
+**Reader**
+- **Two-page spread** like a real open magazine, which suits the wide projector screen. The cover and back page show on their own, like a real magazine.
+- **Page-curl flip animation** when turning pages.
+- Remote:
+  - **◀ ▶:** turn pages.
+  - **OK:** zoom in on a page. ▲▼◀▶ pan around while zoomed; OK or Back zooms out.
+  - **▲ ▼ (not zoomed):** jump 10 pages back or forward.
+  - **Back:** return to the library.
+- Loads the next few pages ahead in the background, so flips are instant. Shows a soft loading placeholder if a page isn't ready yet.
+- Remembers your page in each magazine.
+- Optional **auto page turn** every 10, 20, 30 or 60 seconds, for leaving a magazine flicking through on the wall.
+- Page count indicator, e.g. "12–13 / 84", fading after a few seconds.
+- Background music keeps playing while reading.
+
+**Notes**
+- Needs the internet. Pages are cached on the projector as you read, so going back is instant.
+- Only shows items that archive.org makes publicly viewable. Borrow-only items will show a friendly "not available to view" message.
+
 ## Ideas for later
 - Sleep timer
 - Now-playing music tile with fade-in/out

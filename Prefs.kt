@@ -115,6 +115,16 @@ class Prefs(context: Context) {
         get() = sp.getInt("windowSwapMinutes", 0)
         set(value) { sp.edit().putInt("windowSwapMinutes", value).apply() }
 
+    /** Sound in the WindowSwap tile (the screensaver is always muted). */
+    var windowSwapSound: Boolean
+        get() = sp.getBoolean("windowSwapSound", true)
+        set(value) { sp.edit().putBoolean("windowSwapSound", value).apply() }
+
+    /** Seconds between automatic page turns in the magazine reader. 0 = off. */
+    var magazineAutoTurn: Int
+        get() = sp.getInt("magazineAutoTurn", 0)
+        set(value) { sp.edit().putInt("magazineAutoTurn", value).apply() }
+
     // ---------- Home screen ----------
 
     var showClock: Boolean

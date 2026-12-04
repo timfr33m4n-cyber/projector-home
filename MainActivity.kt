@@ -80,6 +80,9 @@ class MainActivity : Activity() {
     private var loadGeneration = 0
     private var pictureCount = -1
     private var resumed = false
+
+    /** Set when opening our own screens (like Magazines) where the music should carry on. */
+    private var keepMusicPlaying = false
     private var screensaverOn = false
     private var bingBusy = false
 
@@ -180,6 +183,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        keepMusicPlaying = false
         clockGroup.visibility = if (prefs.showClock) View.VISIBLE else View.INVISIBLE
         if (Build.VERSION.SDK_INT >= 23 && needsStorage() && !askedPermission && !Media.hasPermission(this)) {
             askedPermission = true
@@ -201,7 +205,7 @@ class MainActivity : Activity() {
         if (screensaverOn) exitScreensaver(animate = false)
         Transfer.listener = null
         slideshow.stop()
-        music.pause()
+        if (!keepMusicPlaying) music.pause()
     }
 
     override fun onStop() {
@@ -380,13 +384,17 @@ class MainActivity : Activity() {
 
     /** WindowSwap screensaver: muted, so background music carries on. Returns false if it can't start. */
     private fun startWebSaver(): Boolean {
-        val web = WindowSwapWeb.create(this, muted = true) {
-            // No internet or the page failed: fall back to the pictures screensaver.
-            if (screensaverOn && saverWeb != null) {
-                stopWebSaver()
-                showPictureSaver()
-            }
-        } ?: return false
+        val web = WindowSwapWeb.create(
+            this,
+            onFailed = {
+                // No internet or the page failed: fall back to the pictures screensaver.
+                if (screensaverOn && saverWeb != null) {
+                    stopWebSaver()
+                    showPictureSaver()
+                }
+            },
+            onLoaded = { view -> WindowSwapWeb.setSound(view, false) }
+        ) ?: return false
 
         val box = FrameLayout(this)
         box.setBackgroundColor(Color.BLACK)
@@ -408,7 +416,7 @@ class MainActivity : Activity() {
 
     private fun tickWebSaver() {
         val web = saverWeb ?: return
-        WindowSwapWeb.mute(web)
+        WindowSwapWeb.setSound(web, false)
         val minutes = if (prefs.windowSwapMinutes > 0) prefs.windowSwapMinutes else 5
         if (System.currentTimeMillis() - saverWebSince > minutes * 60_000L) {
             saverWebSince = System.currentTimeMillis()
@@ -651,6 +659,10 @@ class MainActivity : Activity() {
         favs.forEach { favTiles.add(appTile(it, tileH, top = true)) }
         favTiles.add(bannerTile(KEY_RADIO, "Radio", BannerDrawable("📻", "Radio", 0xFF8E24AA.toInt(), 0xFF283593.toInt()), tileH) {
             startActivity(Intent(this, RadioActivity::class.java))
+        })
+        favTiles.add(bannerTile(KEY_MAGAZINES, "Magazines", BannerDrawable("📰", "Magazines", 0xFF8D6E63.toInt(), 0xFF3E2723.toInt()), tileH) {
+            keepMusicPlaying = true
+            startActivity(Intent(this, MagazinesActivity::class.java))
         })
         favTiles.add(bannerTile(KEY_WINDOWSWAP, "WindowSwap", BannerDrawable("🌍", "WindowSwap", 0xFF0277BD.toInt(), 0xFF004D40.toInt()), tileH) {
             startActivity(Intent(this, WindowSwapActivity::class.java))
@@ -992,6 +1004,7 @@ class MainActivity : Activity() {
         private const val KEY_RADIO = "__radio"
         private const val KEY_VISUALISER = "__visualiser"
         private const val KEY_WINDOWSWAP = "__windowswap"
+        private const val KEY_MAGAZINES = "__magazines"
         private const val WEATHER_MS = 30 * 60 * 1000L
         private const val KEY_SETTINGS = "__launcher_settings"
         private const val KEY_SYSTEM = "__android_settings"

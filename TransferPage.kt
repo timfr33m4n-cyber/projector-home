@@ -15,12 +15,17 @@ h1{font-weight:400;margin:4px 0 16px}
 .tabs button.on{background:#4fc3f7;color:#000}
 .drop{border:2px dashed #4fc3f7;border-radius:14px;padding:30px 16px;text-align:center;margin-bottom:12px;color:#b0bec5}
 .drop.over{background:#17324a}
-.pick{display:inline-block;margin-top:12px;padding:12px 22px;background:#4fc3f7;color:#000;border-radius:10px;cursor:pointer;font-size:16px}
+.pick{display:inline-block;margin-top:12px;padding:12px 22px;background:#4fc3f7;color:#000;border:0;border-radius:10px;cursor:pointer;font-size:16px}
 .note{color:#ffd180;margin:6px 0 12px}
 .prog div{margin:4px 0;font-size:14px;color:#b0bec5}
+.magform p{color:#b0bec5;margin:0 0 10px}
+.addrow{display:flex;gap:8px}
+.addrow input{flex:1;padding:12px;font-size:16px;border-radius:10px;border:1px solid #37474f;background:#17222e;color:#eee}
+.addrow .pick{margin-top:0}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin-top:10px}
 .item{background:#17222e;border-radius:10px;overflow:hidden;font-size:13px}
 .item img{width:100%;height:100px;object-fit:cover;display:block;background:#000}
+.item img.cover{height:200px}
 .row{display:flex;align-items:center;justify-content:space-between;padding:8px;gap:6px}
 .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .del{background:#c62828;color:#fff;border:0;border-radius:6px;padding:5px 9px;cursor:pointer;flex-shrink:0}
@@ -28,11 +33,23 @@ h1{font-weight:400;margin:4px 0 16px}
 </style></head>
 <body>
 <h1>Projector Home</h1>
-<div class="tabs"><button id="tp" class="on">Pictures</button><button id="tm">Music</button></div>
+<div class="tabs">
+  <button id="tp" class="on">Pictures</button>
+  <button id="tm">Music</button>
+  <button id="tg">Magazines</button>
+</div>
 <div id="note" class="note"></div>
-<div class="drop" id="drop">Drop files here, or
-<br><label class="pick">Choose files<input id="file" type="file" multiple hidden></label></div>
-<div class="prog" id="prog"></div>
+<div id="uploader">
+  <div class="drop" id="drop">Drop files here, or
+  <br><label class="pick">Choose files<input id="file" type="file" multiple hidden></label></div>
+  <div class="prog" id="prog"></div>
+</div>
+<div id="magform" class="magform" style="display:none">
+  <p>Paste a link to a magazine on archive.org (for example https://archive.org/details/tv-times-dec-06-jan-07) and press Add.
+  It appears in the Magazines tile on the projector.</p>
+  <div class="addrow"><input id="link" type="url" placeholder="https://archive.org/details/..."><button id="add" class="pick">Add</button></div>
+  <div class="prog" id="magstatus"></div>
+</div>
 <div id="files" class="grid"></div>
 <script>
 var kind = 'pictures';
@@ -42,6 +59,9 @@ function setKind(k) {
   kind = k;
   el('tp').className = (k == 'pictures') ? 'on' : '';
   el('tm').className = (k == 'music') ? 'on' : '';
+  el('tg').className = (k == 'magazines') ? 'on' : '';
+  el('uploader').style.display = (k == 'magazines') ? 'none' : '';
+  el('magform').style.display = (k == 'magazines') ? '' : 'none';
   // iPhones grey out MP3s when asked for 'audio/*', so the music tab accepts any file
   // and the projector checks the type itself.
   el('file').accept = (k == 'pictures') ? 'image/*' : '';
@@ -49,14 +69,50 @@ function setKind(k) {
 }
 el('tp').onclick = function () { setKind('pictures'); };
 el('tm').onclick = function () { setKind('music'); };
+el('tg').onclick = function () { setKind('magazines'); };
 function size(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB'; }
 function load() {
   fetch('/api/list').then(function (r) { return r.json(); }).then(function (d) { info = d; render(); });
 }
+function delButton(onDelete) {
+  var b = document.createElement('button');
+  b.className = 'del';
+  b.textContent = (kind == 'magazines') ? 'Remove' : 'Delete';
+  b.onclick = onDelete;
+  return b;
+}
 function render() {
-  var list = info[kind] || [];
   var box = el('files');
   box.innerHTML = '';
+  if (kind == 'magazines') {
+    el('note').textContent = '';
+    var mags = info.magazines || [];
+    if (!mags.length) { box.innerHTML = '<p class="empty">No magazines yet.</p>'; return; }
+    mags.forEach(function (m) {
+      var d = document.createElement('div');
+      d.className = 'item';
+      var img = document.createElement('img');
+      img.className = 'cover';
+      img.loading = 'lazy';
+      img.src = 'https://archive.org/services/img/' + encodeURIComponent(m.id);
+      d.appendChild(img);
+      var row = document.createElement('div');
+      row.className = 'row';
+      var n = document.createElement('span');
+      n.className = 'name';
+      n.textContent = m.title;
+      n.title = m.title + ' (' + m.pages + ' pages)';
+      row.appendChild(n);
+      row.appendChild(delButton(function () {
+        if (!confirm('Remove ' + m.title + ' from the library?')) return;
+        fetch('/magazines/remove?id=' + encodeURIComponent(m.id), { method: 'POST' }).then(load);
+      }));
+      d.appendChild(row);
+      box.appendChild(d);
+    });
+    return;
+  }
+  var list = info[kind] || [];
   var src = (kind == 'pictures') ? info.pictureSource : info.musicSource;
   el('note').textContent = (src == 'uploads') ? '' :
     'To use these on the projector, open Launcher settings and set the ' +
@@ -77,15 +133,12 @@ function render() {
     n.className = 'name';
     n.textContent = f.name;
     n.title = f.name + ' (' + size(f.size) + ')';
-    var b = document.createElement('button');
-    b.className = 'del';
-    b.textContent = 'Delete';
-    b.onclick = function () {
-      if (!confirm('Delete ' + f.name + '?')) return;
-      fetch('/delete?to=' + kind + '&name=' + encodeURIComponent(f.name), { method: 'POST' }).then(load);
-    };
+    var k = kind;
     row.appendChild(n);
-    row.appendChild(b);
+    row.appendChild(delButton(function () {
+      if (!confirm('Delete ' + f.name + '?')) return;
+      fetch('/delete?to=' + k + '&name=' + encodeURIComponent(f.name), { method: 'POST' }).then(load);
+    }));
     d.appendChild(row);
     box.appendChild(d);
   });
@@ -113,6 +166,32 @@ function upload(files) {
   }
   next();
 }
+function addMagazine() {
+  var link = el('link').value.trim();
+  if (!link) return;
+  var status = el('magstatus');
+  status.textContent = 'Looking it up on archive.org ...';
+  el('add').disabled = true;
+  fetch('/magazines/add?link=' + encodeURIComponent(link), { method: 'POST' })
+    .then(function (r) { return r.text().then(function (t) { return { ok: r.ok, text: t }; }); })
+    .then(function (res) {
+      el('add').disabled = false;
+      if (res.ok) {
+        var d = JSON.parse(res.text);
+        status.textContent = '✓ Added: ' + d.title;
+        el('link').value = '';
+        load();
+      } else {
+        status.textContent = '✗ ' + res.text;
+      }
+    })
+    .catch(function () {
+      el('add').disabled = false;
+      status.textContent = '✗ Couldn\'t reach the projector';
+    });
+}
+el('add').onclick = addMagazine;
+el('link').onkeydown = function (e) { if (e.key == 'Enter') addMagazine(); };
 el('file').onchange = function () { upload(this.files); this.value = ''; };
 var drop = el('drop');
 drop.ondragover = function (e) { e.preventDefault(); drop.className = 'drop over'; };
