@@ -22,26 +22,10 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
 
-/** Shared helpers for showing https://www.window-swap.com/ inside the app. */
+/** Shared helpers for showing WindowSwap (https://www.window-swap.com/Window) inside the app. */
 object WindowSwapWeb {
-    const val URL = "https://www.window-swap.com/"
-
-    /** Presses the site's own "new window" button. Returns "clicked" or "none". (No dollar signs in here.) */
-    private const val CLICK_JS = """
-(function () {
-  var words = ['open a new window', 'new window', 'another window', 'next window', 'swap window'];
-  var els = Array.prototype.slice.call(document.querySelectorAll('button, a, [role=button], [onclick]'));
-  function label(e) {
-    return ((e.innerText || '') + ' ' + (e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('title') || '')).toLowerCase();
-  }
-  for (var w = 0; w < words.length; w++) {
-    for (var i = 0; i < els.length; i++) {
-      if (label(els[i]).indexOf(words[w]) >= 0) { els[i].click(); return 'clicked'; }
-    }
-  }
-  return 'none';
-})();
-"""
+    /** Each time this page loads it shows a random window, so reloading it = a new window. */
+    const val URL = "https://www.window-swap.com/Window"
 
     /** Mutes every video and sound on the page, including ones added later. */
     private const val MUTE_JS = """
@@ -86,11 +70,9 @@ object WindowSwapWeb {
         null
     }
 
-    /** Opens a new window. If the button can't be found, reloads the site, which also shows a new window. */
+    /** Opens a new window by reloading the page, which picks a random window each time. */
     fun newWindow(web: WebView) {
-        web.evaluateJavascript(CLICK_JS) { result ->
-            if (result == null || !result.contains("clicked")) web.loadUrl(URL)
-        }
+        web.loadUrl(URL)
     }
 
     fun mute(web: WebView) {
