@@ -64,3 +64,5 @@ A USB stick also works: with two folders, for example `Wallpapers` and `Music`. 
 - **WindowSwap:** the WindowSwap tile opens a window somewhere in the world. OK opens a new one and Back returns home. Settings → WindowSwap can swap windows automatically, and Settings → Screensaver style can use WindowSwap as the screensaver (muted, so your music keeps playing).
 - **Magazines:** read magazines from archive.org as two-page spreads with page-turn animation. Add them with Search in the Magazines tile, or paste archive.org links on the Wi-Fi page's Magazines tab. ◀▶ turns pages, ▲▼ jumps 10 pages, OK zooms in, and Play/Pause starts or stops the auto page turn.
 - **WindowSwap sound:** ▲▼ switches the sound on or off while watching.
+- **Retro Games:** install RetroArch and its Spectrum (Fuse) and C16/Plus/4 (VICE xplus4) emulators once (see Setup & tips in the Retro Games tile), then upload games on the Wi-Fi page's Games tab.
+- **WindowSwap:** press Menu while watching to see what the page is playing (helps fix sound problems).

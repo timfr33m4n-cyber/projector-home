@@ -160,7 +160,65 @@
 - Needs the internet. Pages are cached on the projector as you read, so going back is instant.
 - Only shows items that archive.org makes publicly viewable. Borrow-only items will show a friendly "not available to view" message.
 
+## v1.5 (built)
+
+### Bold full-tile banners
+- Radio, Visualiser, WindowSwap, Magazines, Retro Games and Search tiles redrawn as bright, edge-to-edge banners with large drawn icons and bold titles (like TV Bro and Kodi).
+
+### Retro Games (first two machines)
+- **Retro Games** tile → section with **ZX Spectrum 128K** and **Commodore 16 / Plus/4** tiles, plus **Setup & tips**.
+- 3D cassette-case picker per machine: glossy floor reflections, spines, ◀▶ glide, ▲▼ jump 5, OK plays.
+- Cover art: your own picture with the same name as the game, then libretro's free box art / title screens, then a generated inlay in the machine's style.
+- Launches straight into RetroArch (any edition, including ra32) with Fuse or VICE xplus4. The machine (48K/128K) is chosen automatically by the game file.
+- Games tab on the Wi-Fi page: pick the machine, upload game files and optional covers. Stored in Download/ProjectorHome/Games so RetroArch can read them.
+- Low-lag tips in Setup & tips. RetroArch's own settings can't be changed from outside on newer Android, so Run-Ahead is a one-time switch in RetroArch.
+
+
+### 1. WindowSwap sound: still muted (carried over from v1.4)
+- In v1.4, windows still play silently even with sound switched on.
+- Most likely cause: the window video plays inside an embedded player from another site (e.g. YouTube or Vimeo) within the page. For security, the app's script can't reach inside it, so the unmute never arrives, and the embedded player has been told to start muted.
+- Plan, in order:
+  1. Inspect the page in the projector's web view and report what's actually playing (direct video or embedded player, and from where).
+  2. If it's an embedded player: rewrite its address to start with sound, or send it the player's own "unmute" command.
+  3. Otherwise: find the site's own sound button and press it with a genuine simulated tap, which sites can't tell apart from a real finger.
+
 ## Ideas for later
+
+### Possible later update: Decca Colour tile (planned, not scheduled)
+- A **Decca Colour** tile that opens Bimmy's retro TV site full screen inside the app (no browser bars):
+  https://decca-colour-1980s-british-telly.timfr33m4n.workers.dev/classic
+- **All done in the launcher** (option 1), with no changes to the site itself:
+  - Zooms the page out so the whole TV set is visible on the projector.
+  - Presses "Tap the screen to start" automatically, so the set comes on with sound.
+  - Injected code makes the programme guide (EPG) a floating overlay and makes it work with the remote.
+- **Remote:**
+  - ▲▼: change channel (the site's own keys).
+  - 1–4: jump to a channel (if the remote has number keys).
+  - **Guide key:** Menu, or a long press of OK (both will work). Opens the floating EPG.
+  - In the guide: ◀▶▲▼ move a highlight between programmes, OK plays the chosen programme, Back closes the guide.
+  - Back (guide closed): return to the home screen.
+- Background music pauses while it's open, and the projector stays awake.
+- **Caveat:** because it works on the page from outside, a future redesign of the site could need the launcher code updating.
+
+
+### Possible later update: more Retro Games machines (Mega Drive, SNES; N64 depends on the projector's chip). Original plan below
+- **Separate tile for each machine:** ZX Spectrum 128K, Commodore 16, Mega Drive, SNES. (N64 left out for now; it depends on the projector's chip.)
+- **Emulators:** RetroArch (free, open source), with Fuse (Spectrum 128K), VICE xplus4 (C16), Genesis Plus GX (Mega Drive) and Snes9x (SNES). One-time setup: install RetroArch and download these four emulators from its Online Updater (step-by-step guide to be written).
+- **3D box game picker for each machine:**
+  - The selected box faces forward; neighbours fan out to the sides showing their spines, with a reflection on a glossy floor. ◀▶ glides along the shelf.
+  - Real box shapes: cassette cases (Spectrum, C16), tall clamshell cases (Mega Drive), **UK/PAL-style** wide cardboard boxes (SNES).
+  - Themed backdrop per machine (Spectrum rainbow stripes, C16 grey/silver, Mega Drive black/red, SNES grey/purple).
+  - Details panel: title, year, publisher, last played. OK launches straight into the game, without RetroArch's menus.
+  - Drawn on the graphics chip like the tunnel.
+- **Box art:** libretro's free thumbnail collection (matched by filename), Spectrum loading screens as a fallback, your own art uploaded on the Wi-Fi page with the same name as the game, or a neat generated box in the machine's style.
+- **Adding games:** a new Games tab on the Wi-Fi upload page. Files sort themselves by machine (.tap/.tzx/.z80, .prg/.d64, .md/.bin/.gen, .sfc/.smc).
+- **Recently played** row.
+- **Low input lag built in:** the launcher passes RetroArch low-lag settings for each machine (run-ahead for Mega Drive and SNES, smaller buffers and frame delay), with a "Low-lag mode" on/off switch in Launcher settings.
+- **Tips to include in the guide:**
+  - Keystone correction to 0, motion smoothing / MEMC off, picture enhancements off, game mode on if available.
+  - Prefer a wired USB or 2.4GHz-dongle gamepad over Bluetooth.
+  - Test with the free 240p Test Suite.
+
 - Sleep timer
 - Now-playing music tile with fade-in/out
 - Custom pictures for apps without a banner

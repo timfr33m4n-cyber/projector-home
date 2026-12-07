@@ -24,10 +24,14 @@ object Media {
     val AUDIO_EXT = setOf("mp3", "m4a", "aac", "ogg", "oga", "opus", "flac", "wav")
 
     fun permissions(): Array<String> =
-        if (Build.VERSION.SDK_INT >= 33) {
-            arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_AUDIO)
-        } else {
-            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        when {
+            Build.VERSION.SDK_INT >= 33 ->
+                arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_AUDIO)
+            Build.VERSION.SDK_INT >= 30 ->
+                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+            // Android 10 and older also need permission to save games into the shared Download folder.
+            else ->
+                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
 
     fun hasPermission(context: Context): Boolean {

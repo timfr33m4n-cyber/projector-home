@@ -203,7 +203,7 @@ class MagazinesActivity : Activity() {
         val tile = baseTile(KEY_SEARCH, "Search archive.org for magazines")
         val image = ImageView(this)
         image.scaleType = ImageView.ScaleType.FIT_XY
-        image.setImageDrawable(BannerDrawable("🔍", "Search", 0xFF6D4C41.toInt(), 0xFF3E2723.toInt()))
+        image.setImageDrawable(Banners.search("Search"))
         tile.addView(image, FrameLayout.LayoutParams(MATCH, MATCH))
         tile.setOnClickListener { askSearch() }
         return tile

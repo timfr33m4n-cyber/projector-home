@@ -162,9 +162,28 @@ class TransferServer(private val context: Context, private val onChanged: (Strin
         return map
     }
 
+    /** "pictures", "music", or a games machine ("spectrum", "c16"). */
     private fun kindOf(query: Map<String, String>): String? {
         val kind = query["to"]
-        return if (kind == "pictures" || kind == "music") kind else null
+        return if (kind == "pictures" || kind == "music" || Retro.byId(kind) != null) kind else null
+    }
+
+    private fun dirFor(kind: String): File {
+        val system = Retro.byId(kind)
+        return if (system != null) Retro.folder(system) else folder(context, kind)
+    }
+
+    private fun changed(kind: String) {
+        onChanged(if (Retro.byId(kind) != null) "games" else kind)
+    }
+
+    private fun listFiles(dir: File): JSONArray {
+        val arr = JSONArray()
+        val files = (dir.listFiles() ?: emptyArray<File>())
+            .filter { it.isFile && !it.name.startsWith(".") && !it.name.endsWith(".part") }
+            .sortedByDescending { it.lastModified() }
+        for (f in files) arr.put(JSONObject().put("name", f.name).put("size", f.length()))
+        return arr
     }
 
     private fun safeName(name: String?): String? {
@@ -177,16 +196,17 @@ class TransferServer(private val context: Context, private val onChanged: (Strin
     private fun listJson(): String {
         val prefs = Prefs(context)
         val result = JSONObject()
-        for (kind in listOf("pictures", "music")) {
-            val arr = JSONArray()
-            val files = (folder(context, kind).listFiles() ?: emptyArray<File>())
-                .filter { it.isFile && !it.name.startsWith(".") }
-                .sortedByDescending { it.lastModified() }
-            for (f in files) {
-                arr.put(JSONObject().put("name", f.name).put("size", f.length()))
+        for (kind in listOf("pictures", "music")) result.put(kind, listFiles(folder(context, kind)))
+        val games = JSONObject()
+        for (system in Retro.ALL) {
+            val arr = try {
+                listFiles(Retro.folder(system))
+            } catch (e: Exception) {
+                JSONArray()
             }
-            result.put(kind, arr)
+            games.put(system.id, arr)
         }
+        result.put("games", games)
         val mags = JSONArray()
         for (m in MagazineStore(context).all()) mags.put(m.toJson())
         result.put("magazines", mags)
@@ -204,14 +224,19 @@ class TransferServer(private val context: Context, private val onChanged: (Strin
             return
         }
         val ext = name.substringAfterLast('.', "").lowercase()
-        val allowed = if (kind == "music") Media.AUDIO_EXT else Media.IMAGE_EXT
+        val system = Retro.byId(kind)
+        val allowed = when {
+            kind == "music" -> Media.AUDIO_EXT
+            system != null -> system.gameExtensions + Retro.ART_EXTENSIONS
+            else -> Media.IMAGE_EXT
+        }
         if (ext !in allowed) {
             send(out, 415, "text/plain", "That file type isn't supported".toByteArray())
             return
         }
 
-        val dir = folder(context, kind)
-        val temp = File(dir, ".upload-" + System.nanoTime())
+        val dir = dirFor(kind)
+        val temp = File(dir, "partial-" + System.nanoTime() + ".part")
         try {
             temp.outputStream().use { fileOut ->
                 val buffer = ByteArray(64 * 1024)
@@ -226,10 +251,18 @@ class TransferServer(private val context: Context, private val onChanged: (Strin
             val target = File(dir, name)
             if (target.exists()) target.delete()
             if (!temp.renameTo(target)) throw IOException("Couldn't save file")
+        } catch (e: IOException) {
+            val message = if (system != null) {
+                "The projector couldn't save the game. Check Projector Home has storage access (Launcher settings → Storage access)."
+            } else {
+                "The projector couldn't save the file."
+            }
+            send(out, 500, "text/plain; charset=utf-8", message.toByteArray())
+            return
         } finally {
             if (temp.exists()) temp.delete()
         }
-        onChanged(kind)
+        changed(kind)
         send(out, 200, "application/json", "{\"ok\":true}".toByteArray())
     }
 
@@ -240,8 +273,8 @@ class TransferServer(private val context: Context, private val onChanged: (Strin
             send(out, 400, "text/plain", "Bad request".toByteArray())
             return
         }
-        File(folder(context, kind), name).delete()
-        onChanged(kind)
+        File(dirFor(kind), name).delete()
+        changed(kind)
         send(out, 200, "application/json", "{\"ok\":true}".toByteArray())
     }
 
@@ -278,7 +311,7 @@ class TransferServer(private val context: Context, private val onChanged: (Strin
     private fun serveFile(out: OutputStream, query: Map<String, String>) {
         val kind = kindOf(query)
         val name = safeName(query["name"])
-        val file = if (kind != null && name != null) File(folder(context, kind), name) else null
+        val file = if (kind != null && name != null) File(dirFor(kind), name) else null
         if (file == null || !file.isFile) {
             send(out, 404, "text/plain", "Not found".toByteArray())
             return
@@ -305,6 +338,7 @@ class TransferServer(private val context: Context, private val onChanged: (Strin
             400 -> "Bad Request"
             404 -> "Not Found"
             415 -> "Unsupported Media Type"
+            500 -> "Internal Server Error"
             502 -> "Bad Gateway"
             else -> "Error"
         }

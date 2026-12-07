@@ -657,17 +657,20 @@ class MainActivity : Activity() {
         sectionTitle(if (favs.isEmpty()) "Favourites  ·  hold OK on any app to add it here" else "Favourites")
         val favTiles = ArrayList<View>()
         favs.forEach { favTiles.add(appTile(it, tileH, top = true)) }
-        favTiles.add(bannerTile(KEY_RADIO, "Radio", BannerDrawable("📻", "Radio", 0xFF8E24AA.toInt(), 0xFF283593.toInt()), tileH) {
+        favTiles.add(bannerTile(KEY_RADIO, "Radio", Banners.radio(), tileH) {
             startActivity(Intent(this, RadioActivity::class.java))
         })
-        favTiles.add(bannerTile(KEY_MAGAZINES, "Magazines", BannerDrawable("📰", "Magazines", 0xFF8D6E63.toInt(), 0xFF3E2723.toInt()), tileH) {
+        favTiles.add(bannerTile(KEY_RETRO, "Retro Games", Banners.retroGames(), tileH) {
+            startActivity(Intent(this, RetroGamesActivity::class.java))
+        })
+        favTiles.add(bannerTile(KEY_MAGAZINES, "Magazines", Banners.magazines(), tileH) {
             keepMusicPlaying = true
             startActivity(Intent(this, MagazinesActivity::class.java))
         })
-        favTiles.add(bannerTile(KEY_WINDOWSWAP, "WindowSwap", BannerDrawable("🌍", "WindowSwap", 0xFF0277BD.toInt(), 0xFF004D40.toInt()), tileH) {
+        favTiles.add(bannerTile(KEY_WINDOWSWAP, "WindowSwap", Banners.windowSwap(), tileH) {
             startActivity(Intent(this, WindowSwapActivity::class.java))
         })
-        favTiles.add(bannerTile(KEY_VISUALISER, "Music visualiser", BannerDrawable("🌀", "Visualiser", 0xFF00897B.toInt(), 0xFF1A237E.toInt()), tileH) {
+        favTiles.add(bannerTile(KEY_VISUALISER, "Music visualiser", Banners.visualiser(), tileH) {
             openVisualiser()
         })
         favTiles.add(actionTile(KEY_SETTINGS, "Launcher settings", android.R.drawable.ic_menu_preferences, tileH) {
@@ -1005,6 +1008,7 @@ class MainActivity : Activity() {
         private const val KEY_VISUALISER = "__visualiser"
         private const val KEY_WINDOWSWAP = "__windowswap"
         private const val KEY_MAGAZINES = "__magazines"
+        private const val KEY_RETRO = "__retro"
         private const val WEATHER_MS = 30 * 60 * 1000L
         private const val KEY_SETTINGS = "__launcher_settings"
         private const val KEY_SYSTEM = "__android_settings"
