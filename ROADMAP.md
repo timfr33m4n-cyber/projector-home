@@ -252,6 +252,14 @@
 - neogeo.zip (Neo Geo BIOS) is uploaded with the games and hidden from the shelf. The Wi-Fi page says whether it's there.
 - Hold OK on a game: choose a cover, or switch that game to **MAME 2003-Plus** (remembered per game).
 
+## v1.9 (built)
+
+### HDMI tile
+- New **HDMI** tile on the home screen (the maker's HDMI app hides itself from app lists).
+- Tries Android TV's own input switching first, then the maker's HDMI app opened directly. Whatever works is remembered.
+- Hold OK (or Menu) on the tile: choose the way yourself, forget the choice, or see "What the projector reports" (send that to Claude if HDMI won't open).
+- Lag: the HDMI picture goes through the projector's video chip whichever app opens it, so the fix is in the projector's picture settings (keystone 0, MEMC off, noise reduction off, game mode on).
+
 ## Ideas for later
 
 ### Possible later update: Decca Colour tile (planned, not scheduled)

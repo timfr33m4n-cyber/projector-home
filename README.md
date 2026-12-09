@@ -68,3 +68,4 @@ A USB stick also works: with two folders, for example `Wallpapers` and `Music`. 
 - **WindowSwap:** press Menu while watching to see what the page is playing (helps fix sound problems).
 - **Covers:** hold OK (or press Menu) on a game in the shelf to choose a different cover from the ones found online, or remove one you chose.
 - **Arcade:** upload FinalBurn Neo romset zips (plus neogeo.zip for Neo Geo games) on the Wi-Fi page (Games → Arcade). Hold OK on a game to switch it to MAME 2003-Plus.
+- **HDMI:** the HDMI tile switches to the projector's HDMI input. Hold OK on it to choose a different way, or to see what the projector reports.

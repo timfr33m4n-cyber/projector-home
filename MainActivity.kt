@@ -657,6 +657,22 @@ class MainActivity : Activity() {
         sectionTitle(if (favs.isEmpty()) "Favourites  ·  hold OK on any app to add it here" else "Favourites")
         val favTiles = ArrayList<View>()
         favs.forEach { favTiles.add(appTile(it, tileH, top = true)) }
+        val hdmiTile = bannerTile(KEY_HDMI, "HDMI", Banners.hdmi(), tileH) {
+            Hdmi.open(this)
+        }
+        hdmiTile.setOnLongClickListener {
+            Hdmi.choose(this)
+            true
+        }
+        hdmiTile.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_MENU && event.action == KeyEvent.ACTION_UP) {
+                Hdmi.choose(this)
+                true
+            } else {
+                false
+            }
+        }
+        favTiles.add(hdmiTile)
         favTiles.add(bannerTile(KEY_RADIO, "Radio", Banners.radio(), tileH) {
             startActivity(Intent(this, RadioActivity::class.java))
         })
@@ -1009,6 +1025,7 @@ class MainActivity : Activity() {
         private const val KEY_WINDOWSWAP = "__windowswap"
         private const val KEY_MAGAZINES = "__magazines"
         private const val KEY_RETRO = "__retro"
+        private const val KEY_HDMI = "__hdmi"
         private const val WEATHER_MS = 30 * 60 * 1000L
         private const val KEY_SETTINGS = "__launcher_settings"
         private const val KEY_SYSTEM = "__android_settings"

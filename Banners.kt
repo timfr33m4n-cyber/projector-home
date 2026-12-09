@@ -258,6 +258,42 @@ object Banners {
         MachineArt.snesPad(c, wide)
     }
 
+    /** HDMI input: dark slate with an HDMI plug and cable. */
+    fun hdmi() = IconBanner("HDMI", 0xFF455A64.toInt(), 0xFF102027.toInt()) { c, r, p ->
+        val w = r.width()
+        val h = r.height()
+        p.style = Paint.Style.FILL
+        // Cable coming in from the left
+        p.color = 0xFF212121.toInt()
+        c.drawRoundRect(RectF(r.left - w * 0.30f, r.centerY() - h * 0.09f, r.left + w * 0.30f, r.centerY() + h * 0.09f), h * 0.09f, h * 0.09f, p)
+        // Moulded plug body
+        p.color = 0xFF263238.toInt()
+        c.drawRoundRect(RectF(r.left + w * 0.18f, r.centerY() - h * 0.24f, r.left + w * 0.58f, r.centerY() + h * 0.24f), h * 0.08f, h * 0.08f, p)
+        // Metal connector: the HDMI shape, wide at the top with angled lower corners
+        val metal = android.graphics.Path()
+        val left = r.left + w * 0.56f
+        val right = r.right - w * 0.04f
+        val top = r.centerY() - h * 0.17f
+        val bottom = r.centerY() + h * 0.17f
+        metal.moveTo(left, top)
+        metal.lineTo(right, top)
+        metal.lineTo(right, bottom - h * 0.10f)
+        metal.lineTo(right - w * 0.06f, bottom)
+        metal.lineTo(left, bottom)
+        metal.close()
+        p.color = 0xFFCFD8DC.toInt()
+        c.drawPath(metal, p)
+        // The dark slot inside with gold contacts
+        p.color = 0xFF37474F.toInt()
+        c.drawRect(left + w * 0.04f, top + h * 0.08f, right - w * 0.05f, bottom - h * 0.12f, p)
+        p.color = 0xFFFFC107.toInt()
+        var x = left + w * 0.06f
+        while (x < right - w * 0.08f) {
+            c.drawRect(x, top + h * 0.10f, x + w * 0.012f, top + h * 0.17f, p)
+            x += w * 0.03f
+        }
+    }
+
     /** Arcade: neon purple with a joystick and fire buttons. */
     fun arcade() = IconBanner("Arcade", 0xFFAD1457.toInt(), 0xFF311B92.toInt()) { c, r, p ->
         drawJoystick(c, RectF(r.left - r.width() * 0.10f, r.top + r.height() * 0.05f, r.right + r.width() * 0.10f, r.bottom), p)
