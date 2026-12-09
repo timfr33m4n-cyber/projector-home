@@ -39,7 +39,8 @@ class RetroGamesActivity : Activity() {
         row.clipChildren = false
         row.clipToPadding = false
         val gap = dp(24)
-        val tileW = (resources.displayMetrics.widthPixels - dp(64) * 2 - gap * 3) / 4
+        val count = Retro.ALL.size
+        val tileW = (resources.displayMetrics.widthPixels - dp(64) * 2 - gap * (count - 1)) / count
         val tileH = tileW * 9 / 16
 
         for (system in Retro.ALL) {
@@ -47,6 +48,7 @@ class RetroGamesActivity : Activity() {
                 "spectrum" -> Banners.spectrum()
                 "c16" -> Banners.c16()
                 "megadrive" -> Banners.megaDrive()
+                "amiga" -> Banners.amiga()
                 else -> Banners.snes()
             }
             val tile = tile(banner) {
@@ -124,22 +126,29 @@ class RetroGamesActivity : Activity() {
    • "Sinclair - ZX Spectrum (Fuse)"
    • "Commodore - C16/Plus/4 (VICE xplus4)"
    • "Sega - MS/GG/MD/CD (Genesis Plus GX)"
-   • "Nintendo - SNES / SFC (Snes9x - Current)"
+   • "Nintendo - SNES / SFC (Snes9x)" (not the 2005 or 2010 versions)
+   • "Commodore - Amiga (PUAE)"
 
-3. Add games from your phone
+3. Amiga Kickstart (once, for the Amiga only)
+   • Upload your Kickstart files on the Wi-Fi page (Games → Commodore Amiga). The projector recognises them and names them correctly. Best to have 1.3 (kick34005.A500) and 3.1 (kick40068.A1200).
+   • In RetroArch: Settings → Directory → System/BIOS → choose Download/ProjectorHome/BIOS.
+   • Amiga games: .adf floppies, .lha WHDLoad packs (load fastest), .hdf hard-drive images, .m3u for multi-disk games.
+
+4. Add games from your phone
    • Open $address → Games, pick the machine, and upload game files.
    • Optional: upload a cover picture with the same name as the game (e.g. Manic Miner.tzx + Manic Miner.jpg).
    • Games are stored in Download/ProjectorHome/Games on the projector.
 
-4. Covers
+5. Covers
    • Covers are found automatically where possible. Hold OK on a game to choose a different one.
-   • Spectrum covers come from the ZXDB / Spectrum Computing database; Mega Drive and SNES from libretro's collection.
+   • Spectrum covers come from the ZXDB / Spectrum Computing database; Mega Drive, SNES and Amiga from libretro's collection.
 
-5. Gamepads (Mega Drive and SNES)
+6. Gamepads and mouse
    • Plug in a USB pad, or pair a Bluetooth one in the projector's settings. RetroArch usually sets it up by itself.
    • If buttons are wrong: RetroArch → Settings → Input → Port 1 Controls.
+   • Amiga point-and-click games work with a USB mouse.
 
-6. Less input lag
+7. Less input lag
    • Projector picture settings: keystone correction 0, motion smoothing / MEMC off, picture enhancements off, game mode on if available.
    • A wired USB keyboard or pad responds fastest.
    • In RetroArch: Settings → Latency → Run-Ahead to Reduce Latency → On (1 frame). Especially good for Mega Drive and SNES.

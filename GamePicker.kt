@@ -134,6 +134,7 @@ class CaseShelfView(context: Context, private val system: RetroSystem) : View(co
         "spectrum" -> 0xFF1A1A1A.toInt()
         "c16" -> 0xFF37474F.toInt()
         "megadrive" -> 0xFF2A0C0C.toInt()
+        "amiga" -> 0xFF0D47A1.toInt()
         else -> 0xFF3A3550.toInt()
     }
 
@@ -141,6 +142,7 @@ class CaseShelfView(context: Context, private val system: RetroSystem) : View(co
         "spectrum" -> 0xCC000000.toInt()
         "c16" -> 0xCC14191C.toInt()
         "megadrive" -> 0xCC050505.toInt()
+        "amiga" -> 0xCC020812.toInt()
         else -> 0xCC15131F.toInt()
     }
 
@@ -181,7 +183,7 @@ class CaseShelfView(context: Context, private val system: RetroSystem) : View(co
         }
 
         // The machine itself, large and dimmed in the lower right.
-        val art = if (system.id == "megadrive" || system.id == "snes") {
+        val art = if (system.id == "megadrive" || system.id == "snes" || system.id == "amiga") {
             RectF(w * 0.50f, h * 0.50f, w * 0.99f, h * 0.97f)
         } else {
             RectF(w * 0.56f, h * 0.56f, w * 0.99f, h * 0.97f)
@@ -447,7 +449,8 @@ class GamePickerActivity : Activity() {
             emptyView.text = "No " + system.name + " games yet.\n\n" +
                 (if (address != null) "On your phone, open $address → Games → " + system.name + ", and upload game files."
                 else "Turn on Wi-Fi transfer in Launcher settings, then upload games from your phone.") +
-                "\n\nGame files: " + system.gameExtensions.sorted().joinToString(", ") { "." + it }
+                "\n\nGame files: " + system.gameExtensions.sorted().joinToString(", ") { "." + it } +
+                kickstartNote()
             emptyView.visibility = View.VISIBLE
             titleView.text = ""
             detailView.text = ""
@@ -465,12 +468,25 @@ class GamePickerActivity : Activity() {
         shelf.invalidate()
     }
 
+    private fun kickstartNote(): String {
+        if (system.id != "amiga") return ""
+        val roms = Kickstart.installed().filter { it.startsWith("kick") }
+        return if (roms.isEmpty()) {
+            "\n\nAmiga games also need a Kickstart: upload kick34005.A500 (1.3) and kick40068.A1200 (3.1) on the same page."
+        } else {
+            "\n\nKickstarts installed: " + roms.joinToString(", ")
+        }
+    }
+
     private fun loadArt(game: ShelfGame) {
         val maxW = artWidth()
         executor.execute {
-            val art = GameArt.load(this, system, game.file, maxW) ?: GameArt.generated(system, game.title, maxW)
+            val cover = GameArt.load(this, system, game.file, maxW)
+            val front = cover?.front ?: GameArt.generated(system, game.title, maxW)
             handler.post {
-                game.art = art
+                game.art = front
+                // Use the real spine from the scanned inlay when there is one.
+                if (cover?.spine != null) game.spine = cover.spine
                 shelf.invalidate()
             }
         }
@@ -539,6 +555,9 @@ class GamePickerActivity : Activity() {
             .putString("last_" + system.id, game.file.name)
             .putLong("played_" + system.id + "_" + game.file.name, System.currentTimeMillis())
             .apply()
+        if (system.id == "amiga" && Kickstart.installed().none { it.startsWith("kick") }) {
+            Toast.makeText(this, "No Kickstart uploaded yet: the Amiga needs one to start (see Setup & tips).", Toast.LENGTH_LONG).show()
+        }
         val error = Retro.launch(this, system, game.file)
         if (error != null) Toast.makeText(this, error, Toast.LENGTH_LONG).show()
         showDetails(shelf.selected)
@@ -551,7 +570,7 @@ class GamePickerActivity : Activity() {
         Toast.makeText(this, "Looking for covers…", Toast.LENGTH_SHORT).show()
         executor.execute {
             val candidates = try {
-                CoverSources.all(this, system, game.title)
+                CoverSources.all(this, system, game.file)
             } catch (e: Exception) {
                 emptyList()
             }
@@ -562,13 +581,14 @@ class GamePickerActivity : Activity() {
                 val f = File(folder, "preview$i.img")
                 if (CoverSources.download(c, f)) previews.add(c to f)
             }
+            val problem = CoverSources.lastProblem
             handler.post {
-                if (!isFinishing) showCoverChoices(game, previews)
+                if (!isFinishing) showCoverChoices(game, previews, problem)
             }
         }
     }
 
-    private fun showCoverChoices(game: ShelfGame, previews: List<Pair<CoverCandidate, File>>) {
+    private fun showCoverChoices(game: ShelfGame, previews: List<Pair<CoverCandidate, File>>, problem: String?) {
         val hasOwn = GameArt.ownArt(game.file) != null
         val ownTip = "To use your own picture, upload it on the Wi-Fi page (Games tab) named \"" +
             game.file.nameWithoutExtension + ".jpg\"."
@@ -584,7 +604,8 @@ class GamePickerActivity : Activity() {
             }
         }
         if (previews.isEmpty()) {
-            builder.setMessage("No covers found online for this game.\n\n$ownTip").show()
+            val why = if (problem != null) "\n\nProblem: $problem" else ""
+            builder.setMessage("No covers found online for this game.$why\n\n$ownTip").show()
             return
         }
 
@@ -652,6 +673,7 @@ class GamePickerActivity : Activity() {
 
     private fun refreshArt(game: ShelfGame) {
         game.art = null
+        game.spine = null
         game.artRequested = false
         signature = ""
         loadGames()

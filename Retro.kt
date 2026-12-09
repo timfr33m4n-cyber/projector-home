@@ -19,6 +19,7 @@ import org.json.JSONObject
 import java.io.File
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.security.MessageDigest
 import kotlin.math.abs
 
 /** The kind of box a machine's games came in. */
@@ -40,7 +41,10 @@ class RetroSystem(
     val caseAspect: Float,
     /** Depth ÷ height of the box. */
     val caseDepth: Float
-)
+) {
+    /** The same collection's repository name on GitHub. */
+    val artRepo: String get() = artCollection.replace(" ", "_")
+}
 
 object Retro {
 
@@ -68,7 +72,13 @@ object Retro {
         "Nintendo - Super Nintendo Entertainment System", 0xFF7E57C2.toInt(), CaseStyle.CARDBOARD, 1.40f, 0.22f
     )
 
-    val ALL = listOf(SPECTRUM, C16, MEGADRIVE, SNES)
+    val AMIGA = RetroSystem(
+        "amiga", "Commodore Amiga", "Amiga", "puae_libretro_android.so",
+        setOf("adf", "adz", "dms", "ipf", "lha", "hdf", "m3u", "zip", "uae"),
+        "Commodore - Amiga", 0xFF1E88E5.toInt(), CaseStyle.CARDBOARD, 0.72f, 0.20f
+    )
+
+    val ALL = listOf(SPECTRUM, C16, MEGADRIVE, SNES, AMIGA)
 
     val ART_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif")
 
@@ -137,8 +147,14 @@ object Retro {
     }
 }
 
-/** A possible cover picture, with one or more addresses to try. Lower priority = better. */
-class CoverCandidate(val label: String, val urls: List<String>, val priority: Int)
+/**
+ * A possible cover picture, with one or more addresses to try. Lower priority = better.
+ * kind is "inlay" (a scanned cassette inlay, maybe unfolded), "box" or "screen".
+ */
+class CoverCandidate(val label: String, val urls: List<String>, val priority: Int, val kind: String)
+
+/** A cover ready to show: the front, plus the real spine when the scan included one. */
+class CoverArt(val front: Bitmap, val spine: Bitmap?)
 
 /** Where covers come from: ZXInfo (Spectrum) and libretro's collections (all machines). */
 object CoverSources {
@@ -168,17 +184,10 @@ object CoverSources {
         indexes[key]?.let { return it }
         val file = File(context.cacheDir, "art/index-" + Integer.toHexString(key.hashCode()) + ".txt")
         val names: List<String> =
-            if (file.exists() && System.currentTimeMillis() - file.lastModified() < INDEX_MAX_AGE_MS) {
+            if (file.exists() && file.length() > 0 && System.currentTimeMillis() - file.lastModified() < INDEX_MAX_AGE_MS) {
                 file.readLines()
             } else {
-                val html = try {
-                    Http.get("https://thumbnails.libretro.com/" + enc(collection) + "/" + type + "/")
-                } catch (e: Exception) {
-                    return null
-                }
-                val list = Regex("href=\"([^\"?/]+\\.png)\"").findAll(html)
-                    .map { URLDecoder.decode(it.groupValues[1].replace("+", "%2B"), "UTF-8") }
-                    .toList()
+                val list = fetchNames(collection, type) ?: return null
                 file.parentFile?.mkdirs()
                 file.writeText(list.joinToString("\n"))
                 list
@@ -188,11 +197,53 @@ object CoverSources {
         return map
     }
 
+    /** Why the last search found nothing, if it was a problem rather than a genuine miss. */
+    @Volatile
+    var lastProblem: String? = null
+
+    /** The picture names in one folder of the collection: from GitHub, else libretro's own server. */
+    private fun fetchNames(collection: String, type: String): List<String>? {
+        val repo = collection.replace(" ", "_")
+        for (branch in listOf("master", "main")) {
+            try {
+                val json = JSONObject(Http.get("https://api.github.com/repos/libretro-thumbnails/$repo/git/trees/$branch?recursive=1"))
+                val tree = json.optJSONArray("tree") ?: continue
+                val prefix = "$type/"
+                val out = ArrayList<String>()
+                for (i in 0 until tree.length()) {
+                    val path = tree.getJSONObject(i).optString("path")
+                    if (path.startsWith(prefix) && path.endsWith(".png")) out.add(path.substring(prefix.length))
+                }
+                if (out.isNotEmpty()) return out
+            } catch (e: Exception) {
+                lastProblem = "Couldn't reach the cover collection on GitHub (" + (e.message ?: "no connection") + ")"
+            }
+        }
+        return try {
+            val html = Http.get("https://thumbnails.libretro.com/" + enc(collection) + "/" + type + "/")
+            Regex("href=\"([^\"?/]+\\.png)\"").findAll(html)
+                .map { URLDecoder.decode(it.groupValues[1].replace("+", "%2B"), "UTF-8") }
+                .toList()
+                .ifEmpty { null }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Addresses for one picture: GitHub first, then libretro's own server. */
+    private fun imageUrls(system: RetroSystem, type: String, name: String): List<String> = listOf(
+        "https://raw.githubusercontent.com/libretro-thumbnails/" + system.artRepo + "/master/" + type + "/" + enc(name),
+        "https://thumbnails.libretro.com/" + enc(system.artCollection) + "/" + type + "/" + enc(name)
+    )
+
+    /** libretro's naming rule: these characters become underscores. */
+    private fun libretroName(name: String): String = name.replace(Regex("[&*/:`<>?\\\\|\"]"), "_")
+
     /** UK and European boxes first, to match PAL-era covers. */
     private fun regionRank(name: String): Int {
         val l = name.lowercase()
         return when {
-            l.contains("(uk") || l.contains(", uk") -> 0
+            l.contains("(uk") || l.contains(", uk") || l.contains("(e)") -> 0
             l.contains("europe") -> 1
             l.contains("world") -> 2
             l.contains("usa") -> 3
@@ -213,12 +264,9 @@ object CoverSources {
                 .flatMap { it.value }
         }
         val label = if (type == "Named_Boxarts") "Box art" else "Title screen"
+        val kind = if (type == "Named_Boxarts") "box" else "screen"
         return names.sortedBy { regionRank(it) }.take(max).map { n ->
-            CoverCandidate(
-                label + ": " + n.removeSuffix(".png"),
-                listOf("https://thumbnails.libretro.com/" + enc(system.artCollection) + "/" + type + "/" + enc(n)),
-                priority
-            )
+            CoverCandidate(label + ": " + n.removeSuffix(".png"), imageUrls(system, type, n), priority, kind)
         }
     }
 
@@ -258,7 +306,7 @@ object CoverSources {
                 val path = d.optString("path")
                 val ext = path.substringAfterLast('.', "").lowercase()
                 if (d.optString("type") == "Inlay - Front" && ext in setOf("jpg", "jpeg", "png", "gif") && out.size < 4) {
-                    out.add(CoverCandidate("Cassette inlay: $name", zxUrls(path), 0))
+                    out.add(CoverCandidate("Cassette inlay: $name", zxUrls(path), 0, "inlay"))
                 }
             }
         }
@@ -268,7 +316,7 @@ object CoverSources {
                 val s = screens.getJSONObject(i)
                 val path = s.optString("url")
                 if (s.optString("type") == "Loading screen" && path.isNotEmpty()) {
-                    out.add(CoverCandidate("Loading screen: $name", zxUrls(path), 2))
+                    out.add(CoverCandidate("Loading screen: $name", zxUrls(path), 2, "screen"))
                     break
                 }
             }
@@ -279,13 +327,18 @@ object CoverSources {
     // ---------- Together ----------
 
     /** Every cover found online for a game, best first. Call from a background thread. */
-    fun all(context: Context, system: RetroSystem, title: String): List<CoverCandidate> {
+    fun all(context: Context, system: RetroSystem, game: File): List<CoverCandidate> {
+        lastProblem = null
+        val title = Retro.displayName(game)
         val list = ArrayList<CoverCandidate>()
+        // A well-named file (e.g. "Road Rash II (USA, Europe).md") matches a picture exactly.
+        val exact = libretroName(game.nameWithoutExtension)
+        list.add(CoverCandidate("Box art: $exact", imageUrls(system, "Named_Boxarts", "$exact.png"), 1, "box"))
         if (system.id == "spectrum") {
             try {
                 list.addAll(zxInfo(title))
             } catch (e: Exception) {
-                // ZXInfo unavailable; carry on with libretro.
+                lastProblem = "Couldn't reach the Spectrum database (ZXInfo)"
             }
         }
         try {
@@ -298,7 +351,7 @@ object CoverSources {
         } catch (e: Exception) {
             // Not available.
         }
-        return list.sortedBy { it.priority }
+        return list.distinctBy { it.urls.first() }.sortedBy { it.priority }
     }
 
     fun download(candidate: CoverCandidate, dest: File): Boolean {
@@ -318,7 +371,7 @@ object CoverSources {
 object GameArt {
 
     private const val MISS_RETRY_MS = 3L * 24 * 60 * 60 * 1000
-    private const val ART_VERSION = 2
+    private const val ART_VERSION = 3
 
     /** Clears old "no cover found" results from before covers were improved. */
     fun resetIfOld(context: Context) {
@@ -340,8 +393,13 @@ object GameArt {
 
     fun removeOwn(context: Context, system: RetroSystem, game: File) {
         for (ext in Retro.ART_EXTENSIONS) File(game.parentFile, game.nameWithoutExtension + "." + ext).delete()
+        prefs(context).edit().remove(kindKey(system, game)).apply()
         clearCache(context, system, game)
     }
+
+    private fun prefs(context: Context) = context.getSharedPreferences("retro", Context.MODE_PRIVATE)
+
+    private fun kindKey(system: RetroSystem, game: File) = "kind_" + system.id + "_" + game.name
 
     private fun cacheFolder(context: Context, system: RetroSystem) = File(context.cacheDir, "art/" + system.id).apply { mkdirs() }
 
@@ -350,6 +408,7 @@ object GameArt {
     private fun clearCache(context: Context, system: RetroSystem, game: File) {
         val folder = cacheFolder(context, system)
         File(folder, key(game) + ".img").delete()
+        File(folder, key(game) + ".kind").delete()
         File(folder, key(game) + ".miss").delete()
     }
 
@@ -359,24 +418,41 @@ object GameArt {
             ?.takeIf { it in Retro.ART_EXTENSIONS } ?: "jpg"
         for (e in Retro.ART_EXTENSIONS) File(game.parentFile, game.nameWithoutExtension + "." + e).delete()
         preview.copyTo(File(game.parentFile, game.nameWithoutExtension + "." + ext), overwrite = true)
+        prefs(context).edit().putString(kindKey(system, game), candidate.kind).apply()
         clearCache(context, system, game)
     }
 
     /** The cover for a game: your own, else the best one found online, else null. Background thread only. */
-    fun load(context: Context, system: RetroSystem, game: File, maxWidth: Int): Bitmap? {
+    fun load(context: Context, system: RetroSystem, game: File, maxWidth: Int): CoverArt? {
+        // Unfolded inlay scans are wide, so decode them big enough to crop the front panel from.
+        val decodeWidth = if (system.style == CaseStyle.TAPE) maxWidth * 3 else maxWidth
         val own = ownArt(game)
-        if (own != null) return decode(own, maxWidth)
+        if (own != null) {
+            val bitmap = decode(own, decodeWidth) ?: return null
+            return split(system, bitmap, prefs(context).getString(kindKey(system, game), null))
+        }
 
         val folder = cacheFolder(context, system)
         val cached = File(folder, key(game) + ".img")
-        if (cached.exists() && cached.length() > 0) return decode(cached, maxWidth)
+        val kindFile = File(folder, key(game) + ".kind")
+        if (cached.exists() && cached.length() > 0) {
+            val bitmap = decode(cached, decodeWidth)
+            if (bitmap != null) return split(system, bitmap, if (kindFile.exists()) kindFile.readText() else null)
+        }
         val miss = File(folder, key(game) + ".miss")
         if (miss.exists() && System.currentTimeMillis() - miss.lastModified() < MISS_RETRY_MS) return null
 
-        for (candidate in CoverSources.all(context, system, Retro.displayName(game))) {
+        for (candidate in CoverSources.all(context, system, game)) {
             if (CoverSources.download(candidate, cached)) {
-                val bitmap = decode(cached, maxWidth)
-                if (bitmap != null) return bitmap
+                val bitmap = decode(cached, decodeWidth)
+                if (bitmap != null) {
+                    try {
+                        kindFile.writeText(candidate.kind)
+                    } catch (e: Exception) {
+                        // Not important.
+                    }
+                    return split(system, bitmap, candidate.kind)
+                }
                 cached.delete()
             }
         }
@@ -386,6 +462,26 @@ object GameArt {
             // Ignore.
         }
         return null
+    }
+
+    /**
+     * Cassette inlays are often scanned unfolded: back, spine, then front on the right.
+     * Crop out the front panel for the case, and the spine strip for its side.
+     * Loading and title screens are never cropped.
+     */
+    fun split(system: RetroSystem, bitmap: Bitmap, kind: String?): CoverArt {
+        val ratio = bitmap.width.toFloat() / bitmap.height
+        val unfolded = system.style == CaseStyle.TAPE && kind != "screen" &&
+            ((kind == "inlay" && ratio > 0.85f) || ratio > 1.38f)
+        if (!unfolded) return CoverArt(bitmap, null)
+        val h = bitmap.height
+        val frontW = (h * 0.66f).toInt().coerceIn(1, bitmap.width)
+        val frontX = bitmap.width - frontW
+        val front = Bitmap.createBitmap(bitmap, frontX, 0, frontW, h)
+        val spineW = (h * 0.14f).toInt()
+        val spineX = frontX - spineW
+        val spine = if (spineX >= 0 && spineW > 4) Bitmap.createBitmap(bitmap, spineX, 0, spineW, h) else null
+        return CoverArt(front, spine)
     }
 
     fun decode(file: File, maxWidth: Int): Bitmap? {
@@ -462,6 +558,17 @@ object GameArt {
                 c.drawRect(0f, h * 0.16f, w, h * 0.18f, p)
                 titleTop = h * 0.32f
             }
+            "amiga" -> {
+                p.shader = LinearGradient(0f, 0f, w, h, 0xFF1565C0.toInt(), 0xFF0A1530.toInt(), Shader.TileMode.CLAMP)
+                c.drawRect(0f, 0f, w, h, p)
+                p.shader = null
+                p.color = 0xFFFF8F00.toInt()
+                c.drawRect(0f, h * 0.05f, w, h * 0.065f, p)
+                Banners.drawFloppy(c, RectF(w * 0.52f, h * 0.60f, w * 0.90f, h * 0.60f + w * 0.38f), p)
+                p.reset()
+                p.isAntiAlias = true
+                titleTop = h * 0.20f
+            }
             "snes" -> {
                 c.drawColor(0xFFF2F2F4.toInt())
                 p.color = 0xFF7E57C2.toInt()
@@ -502,6 +609,7 @@ object GameArt {
             "spectrum" -> 0xFF0A0A0A.toInt()
             "c16" -> 0xFF37474F.toInt()
             "megadrive" -> 0xFF0B0B0B.toInt()
+            "amiga" -> 0xFF0D1B3A.toInt()
             else -> 0xFFE8E8EC.toInt()
         }
         c.drawColor(background)
@@ -532,5 +640,77 @@ object GameArt {
         }
         if (line.isNotEmpty()) lines.add(line)
         return lines
+    }
+}
+
+/**
+ * Amiga Kickstart ROMs. The emulator (PUAE) finds them by these exact names in
+ * RetroArch's System/BIOS folder, which you point at Download/ProjectorHome/BIOS.
+ */
+object Kickstart {
+
+    /** MD5 checksum to (filename the emulator wants, friendly name). */
+    private val KNOWN = mapOf(
+        "85ad74194e87c08904327de1a9443b7a" to ("kick33180.A500" to "Kickstart 1.2 (A500)"),
+        "82a21c1890cae844b3df741f2762d48d" to ("kick34005.A500" to "Kickstart 1.3 (A500)"),
+        "dc10d7bdd1b6f450773dfb558477c230" to ("kick37175.A500" to "Kickstart 2.04 (A500+)"),
+        "465646c9b6729f77eea5314d1f057951" to ("kick37350.A600" to "Kickstart 2.05 (A600)"),
+        "e40a5dfb3d017ba8779faba30cbd1c8e" to ("kick40063.A600" to "Kickstart 3.1 (A600)"),
+        "b7cc148386aa631136f510cd29e42fc3" to ("kick39106.A1200" to "Kickstart 3.0 (A1200)"),
+        "646773759326fbac3b2311fd8c8793ee" to ("kick40068.A1200" to "Kickstart 3.1 (A1200)"),
+        "9bdedde6a4f33555b4a270c8ca53297d" to ("kick40068.A4000" to "Kickstart 3.1 (A4000)")
+    )
+
+    /** File types that might be a Kickstart (or the Amiga Forever key). */
+    val EXTENSIONS = setOf("rom", "a500", "a600", "a1200", "a4000", "bin", "key")
+
+    fun folder(): File {
+        val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        return File(base, "ProjectorHome/BIOS").apply { mkdirs() }
+    }
+
+    fun installed(): List<String> =
+        (folder().listFiles() ?: emptyArray<File>()).filter { it.isFile }.map { it.name }.sorted()
+
+    private fun md5(file: File): String {
+        val digest = MessageDigest.getInstance("MD5")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * Looks at an uploaded file. A known Kickstart is moved into the BIOS folder under the
+     * name the emulator expects. Returns a message for the upload page, or null if the file
+     * isn't a Kickstart at all.
+     */
+    fun handleUpload(file: File): String? {
+        val ext = file.extension.lowercase()
+        if (ext == "key") {
+            file.copyTo(File(folder(), "rom.key"), overwrite = true)
+            file.delete()
+            return "Amiga Forever key installed as rom.key"
+        }
+        val size = file.length()
+        val looksLikeRom = ext in EXTENSIONS || size == 262144L || size == 524288L
+        if (!looksLikeRom) return null
+        val known = KNOWN[md5(file)]
+        if (known != null) {
+            file.copyTo(File(folder(), known.first), overwrite = true)
+            file.delete()
+            return known.second + " installed as " + known.first
+        }
+        if (ext in EXTENSIONS) {
+            file.copyTo(File(folder(), file.name), overwrite = true)
+            file.delete()
+            return "Saved to the BIOS folder, but it isn't a standard Kickstart I recognise (it may be an encrypted Amiga Forever ROM: upload rom.key too)"
+        }
+        return null
     }
 }

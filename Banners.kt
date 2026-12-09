@@ -258,6 +258,43 @@ object Banners {
         MachineArt.snesPad(c, wide)
     }
 
+    /** Commodore Amiga: Workbench-style blue with a 3.5" floppy disk. */
+    fun amiga() = IconBanner("Amiga", 0xFF1E88E5.toInt(), 0xFF0D2A6B.toInt()) { c, r, p ->
+        drawFloppy(c, RectF(r.left + r.width() * 0.08f, r.top + r.height() * 0.04f, r.right - r.width() * 0.08f, r.bottom - r.height() * 0.04f), p)
+    }
+
+    /** A 3.5" floppy disk. */
+    fun drawFloppy(c: Canvas, r: RectF, p: Paint) {
+        val w = r.width()
+        val h = r.height()
+        p.style = Paint.Style.FILL
+        // Body with the clipped corner
+        val body = Path()
+        body.moveTo(r.left, r.top)
+        body.lineTo(r.right - w * 0.10f, r.top)
+        body.lineTo(r.right, r.top + h * 0.10f)
+        body.lineTo(r.right, r.bottom)
+        body.lineTo(r.left, r.bottom)
+        body.close()
+        p.color = 0xFF263238.toInt()
+        c.drawPath(body, p)
+        // Metal shutter
+        p.color = 0xFFB0BEC5.toInt()
+        c.drawRect(r.left + w * 0.24f, r.top, r.right - w * 0.20f, r.top + h * 0.34f, p)
+        p.color = 0xFF263238.toInt()
+        c.drawRect(r.left + w * 0.52f, r.top + h * 0.05f, r.left + w * 0.62f, r.top + h * 0.28f, p)
+        // Label
+        p.color = 0xFFFFF8E1.toInt()
+        c.drawRect(r.left + w * 0.12f, r.top + h * 0.46f, r.right - w * 0.12f, r.bottom, p)
+        p.color = 0xFFFF8F00.toInt()
+        c.drawRect(r.left + w * 0.12f, r.top + h * 0.46f, r.right - w * 0.12f, r.top + h * 0.53f, p)
+        p.color = 0xFF90A4AE.toInt()
+        for (i in 0 until 3) {
+            val y = r.top + h * (0.64f + i * 0.10f)
+            c.drawRect(r.left + w * 0.20f, y, r.right - w * (0.20f + i * 0.08f), y + h * 0.03f, p)
+        }
+    }
+
     /** A cassette tape, used for the Retro Games tile. */
     fun drawCassette(c: Canvas, r: RectF, p: Paint) {
         val w = r.width()

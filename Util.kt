@@ -51,7 +51,10 @@ object Http {
         c.connectTimeout = 10000
         c.readTimeout = 20000
         c.instanceFollowRedirects = true
-        c.setRequestProperty("User-Agent", "ProjectorHome/1.1")
+        c.setRequestProperty(
+            "User-Agent",
+            "Mozilla/5.0 (Linux; Android 11; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36 ProjectorHome/1.7"
+        )
         return c
     }
 

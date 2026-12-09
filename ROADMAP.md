@@ -224,6 +224,22 @@
 - Set softly into the background (dimmed, slightly out of focus) so the cases stay the star. Stylised drawings without brand logos.
 - The Retro Games section screen gets a matching collage of all the machines.
 
+## v1.7 (built)
+
+### Covers
+- **Spectrum:** unfolded inlay scans (back + spine + front) are cropped, so the case shows the front panel and the case's side shows the inlay's real spine.
+- **Mega Drive / SNES / Amiga:** covers now come from libretro's collection on GitHub (more reliable), with the exact filename tried first, looser matching, and old "(U)/(E) [!]" style names understood.
+- **Choose cover:** if nothing is found, it now says why (e.g. couldn't reach the collection).
+
+### Commodore Amiga
+- New **Amiga** tile in Retro Games (emulator: PUAE). Big-box cardboard cases, Amiga 500 artwork, floppy-disk banner.
+- Games: .adf, .adz, .dms, .ipf, .lha (WHDLoad), .hdf, .m3u, .zip.
+- **Kickstart:** upload on the Wi-Fi page (Games → Commodore Amiga). Recognised by checksum and renamed (kick34005.A500, kick40068.A1200, etc.) into Download/ProjectorHome/BIOS. Amiga Forever rom.key supported.
+- One-time RetroArch step: Settings → Directory → System/BIOS → Download/ProjectorHome/BIOS.
+
+### Fixes
+- Setup & tips: core names corrected ("Snes9x", not "Snes9x - Current"), Amiga steps added.
+
 ## Ideas for later
 
 ### Possible later update: Decca Colour tile (planned, not scheduled)

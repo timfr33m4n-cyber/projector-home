@@ -49,6 +49,7 @@ h1{font-weight:400;margin:4px 0 16px}
     <option value="c16">Commodore 16 / Plus/4</option>
     <option value="megadrive">Sega Mega Drive</option>
     <option value="snes">Super Nintendo (SNES)</option>
+    <option value="amiga">Commodore Amiga (games and Kickstart)</option>
   </select>
 </div>
 <div id="uploader">
@@ -92,7 +93,8 @@ var GAME_TYPES = {
   spectrum: '.tap .tzx .z80 .sna .szx .dsk .trd .scl .rzx',
   c16: '.prg .tap .d64 .t64 .crt .p00',
   megadrive: '.md .bin .gen .smd .zip',
-  snes: '.sfc .smc .zip'
+  snes: '.sfc .smc .zip',
+  amiga: '.adf .adz .dms .ipf .lha .hdf .m3u .zip, plus Kickstart ROMs (.rom .a500 .a1200) and rom.key'
 };
 function size(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB'; }
 function load() {
@@ -139,7 +141,13 @@ function render() {
   var to = target();
   var list = (kind == 'games') ? ((info.games || {})[to] || []) : (info[kind] || []);
   if (kind == 'games') {
-    el('note').textContent = 'Game files: ' + GAME_TYPES[to] + '. Optional cover: upload a picture with the same name as the game (e.g. Manic Miner.tzx + Manic Miner.jpg).';
+    var note = 'Game files: ' + GAME_TYPES[to] + '. Optional cover: upload a picture with the same name as the game (e.g. Manic Miner.tzx + Manic Miner.jpg).';
+    if (to == 'amiga') {
+      var bios = (info.bios || []).filter(function (b) { return b.indexOf('kick') == 0 || b == 'rom.key'; });
+      note += bios.length ? ' Kickstarts installed: ' + bios.join(', ') + '.' :
+        ' No Kickstart yet: upload your Kickstart 1.3 and 3.1 files here and the projector will recognise them.';
+    }
+    el('note').textContent = note;
   } else {
     var src = (kind == 'pictures') ? info.pictureSource : info.musicSource;
     el('note').textContent = (src == 'uploads') ? '' :
@@ -193,7 +201,13 @@ function upload(files) {
       if (e.lengthComputable) line.textContent = f.name + '  ' + Math.round(e.loaded * 100 / e.total) + '%';
     };
     x.onload = function () {
-      line.textContent = f.name + (x.status == 200 ? '  ✓ done' : '  ✗ ' + x.responseText);
+      var extra = '';
+      if (x.status == 200) {
+        try { var r = JSON.parse(x.responseText); if (r.message) { extra = ' : ' + r.message; } } catch (e) {}
+        line.textContent = f.name + '  ✓ done' + extra;
+      } else {
+        line.textContent = f.name + '  ✗ ' + x.responseText;
+      }
       next();
     };
     x.onerror = function () { line.textContent = f.name + '  ✗ failed'; next(); };
