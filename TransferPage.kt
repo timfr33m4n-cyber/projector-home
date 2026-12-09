@@ -47,6 +47,8 @@ h1{font-weight:400;margin:4px 0 16px}
   <select id="sys">
     <option value="spectrum">ZX Spectrum 128K</option>
     <option value="c16">Commodore 16 / Plus/4</option>
+    <option value="megadrive">Sega Mega Drive</option>
+    <option value="snes">Super Nintendo (SNES)</option>
   </select>
 </div>
 <div id="uploader">
@@ -88,7 +90,9 @@ el('sys').onchange = function () { render(); };
 function target() { return (kind == 'games') ? el('sys').value : kind; }
 var GAME_TYPES = {
   spectrum: '.tap .tzx .z80 .sna .szx .dsk .trd .scl .rzx',
-  c16: '.prg .tap .d64 .t64 .crt .p00'
+  c16: '.prg .tap .d64 .t64 .crt .p00',
+  megadrive: '.md .bin .gen .smd .zip',
+  snes: '.sfc .smc .zip'
 };
 function size(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB'; }
 function load() {

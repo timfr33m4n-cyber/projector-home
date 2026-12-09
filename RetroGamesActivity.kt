@@ -5,7 +5,6 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -23,10 +22,7 @@ class RetroGamesActivity : Activity() {
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
         root.setPadding(dp(64), dp(48), dp(64), dp(48))
-        root.background = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(0xFF311B92.toInt(), 0xFF0D0A1A.toInt())
-        )
+        root.background = MachineCollage()
         root.clipChildren = false
         root.clipToPadding = false
 
@@ -42,21 +38,33 @@ class RetroGamesActivity : Activity() {
         row.orientation = LinearLayout.HORIZONTAL
         row.clipChildren = false
         row.clipToPadding = false
-        val gap = dp(28)
-        val tileW = (resources.displayMetrics.widthPixels - dp(64) * 2 - gap * 2) / 3
+        val gap = dp(24)
+        val tileW = (resources.displayMetrics.widthPixels - dp(64) * 2 - gap * 3) / 4
         val tileH = tileW * 9 / 16
 
         for (system in Retro.ALL) {
-            val banner = if (system.id == "spectrum") Banners.spectrum() else Banners.c16()
+            val banner = when (system.id) {
+                "spectrum" -> Banners.spectrum()
+                "c16" -> Banners.c16()
+                "megadrive" -> Banners.megaDrive()
+                else -> Banners.snes()
+            }
             val tile = tile(banner) {
                 startActivity(Intent(this, GamePickerActivity::class.java).putExtra(GamePickerActivity.EXTRA_SYSTEM, system.id))
             }
             val lp = LinearLayout.LayoutParams(tileW, tileH)
-            lp.marginEnd = gap
+            if (system != Retro.ALL.last()) lp.marginEnd = gap
             row.addView(tile, lp)
         }
-        row.addView(tile(Banners.help()) { showSetup() }, LinearLayout.LayoutParams(tileW, tileH))
         root.addView(row)
+
+        val second = LinearLayout(this)
+        second.orientation = LinearLayout.HORIZONTAL
+        second.clipChildren = false
+        second.clipToPadding = false
+        second.setPadding(0, gap, 0, 0)
+        second.addView(tile(Banners.help()) { showSetup() }, LinearLayout.LayoutParams(tileW, tileH))
+        root.addView(second)
 
         val tips = text(16f)
         tips.alpha = 0.75f
@@ -111,20 +119,30 @@ class RetroGamesActivity : Activity() {
    • In TVBro, go to retroarch.com → Downloads → Android → Download Stable, and install it.
    • Open RetroArch once and allow it access to files when asked.
 
-2. Download the two emulators (once)
+2. Download the emulators (once)
    • In RetroArch: Main Menu → Online Updater → Core Downloader
    • "Sinclair - ZX Spectrum (Fuse)"
    • "Commodore - C16/Plus/4 (VICE xplus4)"
+   • "Sega - MS/GG/MD/CD (Genesis Plus GX)"
+   • "Nintendo - SNES / SFC (Snes9x - Current)"
 
 3. Add games from your phone
    • Open $address → Games, pick the machine, and upload game files.
    • Optional: upload a cover picture with the same name as the game (e.g. Manic Miner.tzx + Manic Miner.jpg).
    • Games are stored in Download/ProjectorHome/Games on the projector.
 
-4. Less input lag
+4. Covers
+   • Covers are found automatically where possible. Hold OK on a game to choose a different one.
+   • Spectrum covers come from the ZXDB / Spectrum Computing database; Mega Drive and SNES from libretro's collection.
+
+5. Gamepads (Mega Drive and SNES)
+   • Plug in a USB pad, or pair a Bluetooth one in the projector's settings. RetroArch usually sets it up by itself.
+   • If buttons are wrong: RetroArch → Settings → Input → Port 1 Controls.
+
+6. Less input lag
    • Projector picture settings: keystone correction 0, motion smoothing / MEMC off, picture enhancements off, game mode on if available.
    • A wired USB keyboard or pad responds fastest.
-   • In RetroArch: Settings → Latency → Run-Ahead to Reduce Latency → On (1 frame).
+   • In RetroArch: Settings → Latency → Run-Ahead to Reduce Latency → On (1 frame). Especially good for Mega Drive and SNES.
 """.trim()
         AlertDialog.Builder(this, DIALOG_THEME)
             .setTitle("Retro Games: setup & tips")

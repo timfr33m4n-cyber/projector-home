@@ -66,3 +66,4 @@ A USB stick also works: with two folders, for example `Wallpapers` and `Music`. 
 - **WindowSwap sound:** ▲▼ switches the sound on or off while watching.
 - **Retro Games:** install RetroArch and its Spectrum (Fuse) and C16/Plus/4 (VICE xplus4) emulators once (see Setup & tips in the Retro Games tile), then upload games on the Wi-Fi page's Games tab.
 - **WindowSwap:** press Menu while watching to see what the page is playing (helps fix sound problems).
+- **Covers:** hold OK (or press Menu) on a game in the shelf to choose a different cover from the ones found online, or remove one you chose.

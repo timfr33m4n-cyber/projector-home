@@ -1,6 +1,7 @@
 package com.projectorhome.launcher
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -9,6 +10,7 @@ import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Shader
 import android.os.Bundle
 import android.os.Handler
@@ -19,6 +21,8 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -42,8 +46,8 @@ class ShelfGame(val file: File, val title: String) {
 }
 
 /**
- * A shelf of 3D cassette cases. The selected case faces you; the rest fan out
- * to the sides showing their spines, with reflections on a glossy floor.
+ * A shelf of 3D game boxes in the machine's own style. The selected box faces you;
+ * the rest fan out to the sides showing their spines, with reflections on a glossy floor.
  */
 class CaseShelfView(context: Context, private val system: RetroSystem) : View(context) {
 
@@ -56,13 +60,13 @@ class CaseShelfView(context: Context, private val system: RetroSystem) : View(co
 
     private var position = 0f
     private var lastFrame = 0L
+    private var backdrop: Bitmap? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val shadePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val matrix = Matrix()
     private val path = Path()
     private val src = FloatArray(8)
     private val dst = FloatArray(8)
-    private val pts = FloatArray(24)
     private var placeholder: Bitmap? = null
 
     fun select(index: Int, animate: Boolean) {
@@ -76,12 +80,19 @@ class CaseShelfView(context: Context, private val system: RetroSystem) : View(co
 
     fun move(delta: Int) = select(selected + delta, animate = true)
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        backdrop = null
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        drawBackdrop(canvas)
+        if (width == 0 || height == 0) return
+        val bg = backdrop ?: buildBackdrop().also { backdrop = it }
+        canvas.drawBitmap(bg, 0f, 0f, null)
         if (games.isEmpty()) return
 
-        // Glide smoothly towards the selected case.
+        // Glide smoothly towards the selected box.
         val now = SystemClock.uptimeMillis()
         val dt = if (lastFrame == 0L) 0.016f else ((now - lastFrame) / 1000f).coerceIn(0f, 0.05f)
         lastFrame = now
@@ -90,64 +101,96 @@ class CaseShelfView(context: Context, private val system: RetroSystem) : View(co
 
         val h = height.toFloat()
         val w = width.toFloat()
-        val caseH = h * 0.50f
-        val caseW = caseH * 0.64f
-        val caseD = caseH * 0.17f
+        val aspect = system.caseAspect
+        var caseH = h * 0.50f
+        var caseW = caseH * aspect
+        if (caseW > w * 0.34f) {
+            caseW = w * 0.34f
+            caseH = caseW / aspect
+        }
+        val caseD = caseH * system.caseDepth
         val cx = w / 2f
         val cy = h * 0.40f
-        val near = caseW * 1.0f
-        val far = caseW * 0.42f
+        val near = caseW * (if (aspect > 1f) 0.92f else 1.0f)
+        val far = caseW * (if (aspect > 1f) 0.30f else 0.42f)
 
-        // Which cases are on screen, drawn from the furthest to the nearest.
+        // Which boxes are on screen, drawn from the furthest to the nearest.
         val first = max(0, (position - 6).toInt())
         val last = min(games.size - 1, (position + 6).toInt())
         val order = (first..last).sortedByDescending { abs(it - position) }
 
-        // Reflections first, then fade them into the floor, then the cases themselves.
+        // Reflections first, then fade them into the floor, then the boxes themselves.
         for (i in order) drawCase(canvas, i, cx, cy, caseW, caseH, caseD, near, far, reflection = true)
         val floor = cy + caseH / 2f
-        shadePaint.shader = LinearGradient(0f, floor, 0f, floor + caseH * 0.55f, 0x55000000, backdropBottom(), Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, floor, w, h, shadePaint)
+        shadePaint.shader = LinearGradient(0f, floor, 0f, floor + caseH * 0.55f, 0x55000000, floorColour(), Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, floor, w, floor + caseH * 0.55f, shadePaint)
         shadePaint.shader = null
         for (i in order) drawCase(canvas, i, cx, cy, caseW, caseH, caseD, near, far, reflection = false)
 
         if (position != selected.toFloat()) postInvalidateOnAnimation()
     }
 
-    private fun backdropBottom(): Int = if (system.id == "spectrum") 0xFF000000.toInt() else 0xFF14191C.toInt()
+    private fun gradientTop(): Int = when (system.id) {
+        "spectrum" -> 0xFF1A1A1A.toInt()
+        "c16" -> 0xFF37474F.toInt()
+        "megadrive" -> 0xFF2A0C0C.toInt()
+        else -> 0xFF3A3550.toInt()
+    }
 
-    private fun drawBackdrop(canvas: Canvas) {
+    private fun floorColour(): Int = when (system.id) {
+        "spectrum" -> 0xCC000000.toInt()
+        "c16" -> 0xCC14191C.toInt()
+        "megadrive" -> 0xCC050505.toInt()
+        else -> 0xCC15131F.toInt()
+    }
+
+    /** The background is drawn once and reused: gradient, machine artwork, decorations. */
+    private fun buildBackdrop(): Bitmap {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bitmap)
         val w = width.toFloat()
         val h = height.toFloat()
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = LinearGradient(0f, 0f, 0f, h, gradientTop(), floorColour() or 0xFF000000.toInt(), Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, h, p)
+        p.shader = null
+
         if (system.id == "spectrum") {
-            paint.shader = LinearGradient(0f, 0f, 0f, h, 0xFF1A1A1A.toInt(), backdropBottom(), Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, 0f, w, h, paint)
-            paint.shader = null
-            // Rainbow stripes in the corner
             val stripes = intArrayOf(0xFFE53935.toInt(), 0xFFFDD835.toInt(), 0xFF43A047.toInt(), 0xFF00ACC1.toInt())
-            val sw = w * 0.025f
+            val sw = w * 0.022f
             for (i in stripes.indices) {
-                path.reset()
-                val x = w * 0.80f + i * sw
-                path.moveTo(x, h)
-                path.lineTo(x + sw, h)
-                path.lineTo(x + sw + h * 0.25f, h * 0.75f)
-                path.lineTo(x + h * 0.25f, h * 0.75f)
-                path.close()
-                paint.color = stripes[i]
-                canvas.drawPath(path, paint)
+                val stripe = Path()
+                val x = w * 0.02f + i * sw
+                stripe.moveTo(x, h)
+                stripe.lineTo(x + sw, h)
+                stripe.lineTo(x + sw + h * 0.22f, h * 0.78f)
+                stripe.lineTo(x + h * 0.22f, h * 0.78f)
+                stripe.close()
+                p.color = stripes[i]
+                p.alpha = 150
+                c.drawPath(stripe, p)
             }
-        } else {
-            paint.shader = LinearGradient(0f, 0f, 0f, h, 0xFF37474F.toInt(), backdropBottom(), Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, 0f, w, h, paint)
-            paint.shader = null
-            paint.color = 0x2290A4AE
-            var y = h * 0.1f
-            while (y < h * 0.5f) {
-                canvas.drawRect(0f, y, w, y + 2f, paint)
+            p.alpha = 255
+        } else if (system.id == "c16") {
+            p.color = 0x2290A4AE
+            var y = h * 0.08f
+            while (y < h * 0.45f) {
+                c.drawRect(0f, y, w, y + 2f, p)
                 y += h * 0.03f
             }
         }
+
+        // The machine itself, large and dimmed in the lower right.
+        val art = if (system.id == "megadrive" || system.id == "snes") {
+            RectF(w * 0.50f, h * 0.50f, w * 0.99f, h * 0.97f)
+        } else {
+            RectF(w * 0.56f, h * 0.56f, w * 0.99f, h * 0.97f)
+        }
+        @Suppress("DEPRECATION")
+        val layer = c.saveLayerAlpha(art.left, art.top, art.right, art.bottom, 105, Canvas.ALL_SAVE_FLAG)
+        MachineArt.scene(c, system, art)
+        c.restoreToCount(layer)
+        return bitmap
     }
 
     private fun drawCase(
@@ -166,12 +209,12 @@ class CaseShelfView(context: Context, private val system: RetroSystem) : View(co
         val hh = caseH / 2f * scale
         val hd = caseD / 2f * scale
         val centreX = cx + offset
-        val centreY = cy + (caseH / 2f - hh) // keep every case standing on the floor
+        val centreY = cy + (caseH / 2f - hh) // every box stands on the floor
         val focal = caseH * 3f
         val cosA = cos(angle).toFloat()
         val sinA = sin(angle).toFloat()
 
-        // Project a corner of the case (x, y, z around its centre) onto the screen.
+        // Project a corner of the box (x, y, z around its centre) onto the screen.
         fun project(x: Float, y: Float, z: Float, out: FloatArray, at: Int) {
             val yy = if (reflection) 2f * hh - y else y // mirror in the floor
             val xr = x * cosA + z * sinA
@@ -189,7 +232,7 @@ class CaseShelfView(context: Context, private val system: RetroSystem) : View(co
         val spine = game.spine
         val alpha = if (reflection) 70 else 255
 
-        // The spine (side of the case) that faces the viewer.
+        // The spine (side of the box) that faces the viewer.
         if (spine != null && abs(sinA) > 0.02f) {
             if (sinA < 0f) {
                 project(-hw, -hh, hd, dst, 0)
@@ -205,31 +248,51 @@ class CaseShelfView(context: Context, private val system: RetroSystem) : View(co
             drawQuad(canvas, spine, alpha, shade = 0.35f)
         }
 
-        // The front: the inlay picture behind clear plastic.
+        // The front cover.
         project(-hw, -hh, -hd, dst, 0)
         project(hw, -hh, -hd, dst, 2)
         project(hw, hh, -hd, dst, 4)
         project(-hw, hh, -hd, dst, 6)
         drawQuad(canvas, art, alpha, shade = abs(sinA) * 0.45f)
 
-        if (!reflection) {
-            // Plastic sheen and case edge.
-            path.reset()
-            path.moveTo(dst[0], dst[1])
-            path.lineTo(dst[2], dst[3])
-            path.lineTo(dst[4], dst[5])
-            path.lineTo(dst[6], dst[7])
-            path.close()
-            shadePaint.style = Paint.Style.FILL
-            shadePaint.shader = LinearGradient(dst[0], dst[1], dst[4], dst[5], 0x40FFFFFF, 0x05FFFFFF, Shader.TileMode.CLAMP)
-            canvas.drawPath(path, shadePaint)
-            shadePaint.shader = null
-            shadePaint.style = Paint.Style.STROKE
-            shadePaint.strokeWidth = max(2f, hw * 0.025f)
-            shadePaint.color = if (index == selected && ad < 0.5f) 0xCCFFFFFF.toInt() else 0x88000000.toInt()
-            canvas.drawPath(path, shadePaint)
-            shadePaint.style = Paint.Style.FILL
+        if (!reflection) finishFront(canvas, hw, index == selected && ad < 0.5f)
+    }
+
+    /** The finish of each kind of box: plastic sheen, clamshell frame, or matte card. */
+    private fun finishFront(canvas: Canvas, hw: Float, isSelected: Boolean) {
+        path.reset()
+        path.moveTo(dst[0], dst[1])
+        path.lineTo(dst[2], dst[3])
+        path.lineTo(dst[4], dst[5])
+        path.lineTo(dst[6], dst[7])
+        path.close()
+        when (system.style) {
+            CaseStyle.TAPE, CaseStyle.CLAMSHELL -> {
+                val sheen = if (system.style == CaseStyle.CLAMSHELL) 0x50FFFFFF else 0x40FFFFFF
+                shadePaint.style = Paint.Style.FILL
+                shadePaint.shader = LinearGradient(dst[0], dst[1], dst[4], dst[5], sheen, 0x05FFFFFF, Shader.TileMode.CLAMP)
+                canvas.drawPath(path, shadePaint)
+                shadePaint.shader = null
+                if (system.style == CaseStyle.CLAMSHELL) {
+                    // The black plastic frame around the cover.
+                    shadePaint.style = Paint.Style.STROKE
+                    shadePaint.strokeWidth = max(3f, hw * 0.07f)
+                    shadePaint.color = 0xFF0A0A0A.toInt()
+                    canvas.drawPath(path, shadePaint)
+                }
+            }
+            CaseStyle.CARDBOARD -> {
+                shadePaint.style = Paint.Style.FILL
+                shadePaint.shader = LinearGradient(dst[0], dst[1], dst[6], dst[7], 0x00000000, 0x22000000, Shader.TileMode.CLAMP)
+                canvas.drawPath(path, shadePaint)
+                shadePaint.shader = null
+            }
         }
+        shadePaint.style = Paint.Style.STROKE
+        shadePaint.strokeWidth = max(2f, hw * 0.022f)
+        shadePaint.color = if (isSelected) 0xCCFFFFFF.toInt() else 0x88000000.toInt()
+        canvas.drawPath(path, shadePaint)
+        shadePaint.style = Paint.Style.FILL
     }
 
     private fun drawQuad(canvas: Canvas, bitmap: Bitmap, alpha: Int, shade: Float) {
@@ -259,7 +322,7 @@ class CaseShelfView(context: Context, private val system: RetroSystem) : View(co
     private fun placeholderBitmap(): Bitmap {
         val existing = placeholder
         if (existing != null) return existing
-        val bitmap = Bitmap.createBitmap(64, 100, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(64, (64 / system.caseAspect).toInt().coerceAtLeast(8), Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(0xFF2B2B2B.toInt())
         placeholder = bitmap
         return bitmap
@@ -278,6 +341,7 @@ class GamePickerActivity : Activity() {
     private val executor: ExecutorService = Executors.newFixedThreadPool(2)
     private var games: List<ShelfGame> = emptyList()
     private var signature = ""
+    private var longPressed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -287,6 +351,7 @@ class GamePickerActivity : Activity() {
             return
         }
         system = found
+        GameArt.resetIfOld(this)
 
         val root = FrameLayout(this)
         shelf = CaseShelfView(this, system)
@@ -297,6 +362,13 @@ class GamePickerActivity : Activity() {
         val headerParams = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START)
         headerParams.setMargins(dp(48), dp(28), 0, 0)
         root.addView(header, headerParams)
+
+        val help = text(14f)
+        help.alpha = 0.7f
+        help.text = "◀ ▶  browse      ▲ ▼  jump 5      OK  play      hold OK  choose cover"
+        val helpParams = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END)
+        helpParams.setMargins(0, dp(36), dp(48), 0)
+        root.addView(help, helpParams)
 
         val info = LinearLayout(this)
         info.orientation = LinearLayout.VERTICAL
@@ -352,13 +424,20 @@ class GamePickerActivity : Activity() {
 
     private fun prefs() = getSharedPreferences("retro", Context.MODE_PRIVATE)
 
+    private fun artWidth(): Int = (resources.displayMetrics.heightPixels * 0.35f * max(1f, system.caseAspect)).toInt().coerceIn(200, 700)
+
     private fun loadGames() {
         val files = Retro.games(system)
-        val sig = files.joinToString("|") { it.name + ":" + it.lastModified() }
+        val sig = files.joinToString("|") { it.name + ":" + it.lastModified() } + "#" +
+            files.joinToString("|") { (GameArt.ownArt(it)?.lastModified() ?: 0L).toString() }
         if (sig == signature) return
+        val firstLoad = signature.isEmpty()
         signature = sig
         val keep = games.associateBy { it.file.name }
-        games = files.map { f -> keep[f.name] ?: ShelfGame(f, Retro.displayName(f)) }
+        games = files.map { f ->
+            val existing = keep[f.name]
+            if (existing != null && GameArt.ownArt(f) == null) existing else ShelfGame(f, Retro.displayName(f))
+        }
         val spineHeight = (resources.displayMetrics.heightPixels * 0.5f).toInt().coerceIn(200, 600)
         for (g in games) if (g.spine == null) g.spine = GameArt.spine(system, g.title, spineHeight)
         shelf.games = games
@@ -374,19 +453,22 @@ class GamePickerActivity : Activity() {
             detailView.text = ""
         } else {
             emptyView.visibility = View.GONE
-            val last = prefs().getString("last_" + system.id, null)
-            val start = games.indexOfFirst { it.file.name == last }.let { if (it < 0) 0 else it }
-            shelf.select(if (shelf.selected in games.indices && signature.isNotEmpty() && keep.isNotEmpty()) shelf.selected else start, animate = false)
+            val start = if (firstLoad) {
+                val last = prefs().getString("last_" + system.id, null)
+                games.indexOfFirst { it.file.name == last }.let { if (it < 0) 0 else it }
+            } else {
+                shelf.selected
+            }
+            shelf.select(start, animate = false)
             shelf.requestFocus()
         }
         shelf.invalidate()
     }
 
     private fun loadArt(game: ShelfGame) {
-        val maxW = (resources.displayMetrics.heightPixels * 0.35f).toInt().coerceIn(200, 600)
+        val maxW = artWidth()
         executor.execute {
-            val art = GameArt.load(this, system, game.file, maxW)
-                ?: GameArt.generated(system, game.title, maxW, (maxW / 0.64f).toInt())
+            val art = GameArt.load(this, system, game.file, maxW) ?: GameArt.generated(system, game.title, maxW)
             handler.post {
                 game.art = art
                 shelf.invalidate()
@@ -398,24 +480,57 @@ class GamePickerActivity : Activity() {
         val game = games.getOrNull(i) ?: return
         titleView.text = game.title
         val played = prefs().getLong("played_" + system.id + "_" + game.file.name, 0L)
-        val when_ = if (played > 0) "Last played " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(played)) else "Not played yet"
-        detailView.text = game.file.name + "      ·      " + when_ + "      ·      " + (i + 1) + " of " + games.size
+        val lastPlayed = if (played > 0) "Last played " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(played)) else "Not played yet"
+        detailView.text = game.file.name + "      ·      " + lastPlayed + "      ·      " + (i + 1) + " of " + games.size
     }
+
+    // ---------- Remote control ----------
+
+    private fun isOk(keyCode: Int) =
+        keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER ||
+            keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || keyCode == KeyEvent.KEYCODE_BUTTON_A
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (games.isEmpty()) return super.onKeyDown(keyCode, event)
+        if (isOk(keyCode)) {
+            if (event.repeatCount == 0) {
+                longPressed = false
+                event.startTracking()
+            }
+            return true
+        }
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> shelf.move(-1)
             KeyEvent.KEYCODE_DPAD_RIGHT -> shelf.move(1)
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_PAGE_UP -> shelf.move(-5)
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> shelf.move(5)
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
-            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_START -> {
+            KeyEvent.KEYCODE_BUTTON_START -> {
                 if (event.repeatCount == 0) play()
+            }
+            KeyEvent.KEYCODE_MENU -> {
+                if (event.repeatCount == 0) chooseCover()
             }
             else -> return super.onKeyDown(keyCode, event)
         }
         return true
+    }
+
+    override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
+        if (isOk(keyCode) && games.isNotEmpty()) {
+            longPressed = true
+            chooseCover()
+            return true
+        }
+        return super.onKeyLongPress(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (isOk(keyCode) && games.isNotEmpty()) {
+            if (!longPressed && !event.isCanceled) play()
+            longPressed = false
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
     }
 
     private fun play() {
@@ -427,6 +542,120 @@ class GamePickerActivity : Activity() {
         val error = Retro.launch(this, system, game.file)
         if (error != null) Toast.makeText(this, error, Toast.LENGTH_LONG).show()
         showDetails(shelf.selected)
+    }
+
+    // ---------- Choose cover ----------
+
+    private fun chooseCover() {
+        val game = games.getOrNull(shelf.selected) ?: return
+        Toast.makeText(this, "Looking for covers…", Toast.LENGTH_SHORT).show()
+        executor.execute {
+            val candidates = try {
+                CoverSources.all(this, system, game.title)
+            } catch (e: Exception) {
+                emptyList()
+            }
+            val folder = File(cacheDir, "art/previews").apply { mkdirs() }
+            folder.listFiles()?.forEach { it.delete() }
+            val previews = ArrayList<Pair<CoverCandidate, File>>()
+            candidates.forEachIndexed { i, c ->
+                val f = File(folder, "preview$i.img")
+                if (CoverSources.download(c, f)) previews.add(c to f)
+            }
+            handler.post {
+                if (!isFinishing) showCoverChoices(game, previews)
+            }
+        }
+    }
+
+    private fun showCoverChoices(game: ShelfGame, previews: List<Pair<CoverCandidate, File>>) {
+        val hasOwn = GameArt.ownArt(game.file) != null
+        val ownTip = "To use your own picture, upload it on the Wi-Fi page (Games tab) named \"" +
+            game.file.nameWithoutExtension + ".jpg\"."
+        val builder = AlertDialog.Builder(this, DIALOG_THEME)
+            .setTitle("Choose a cover: " + game.title)
+            .setNegativeButton("Cancel", null)
+        if (hasOwn) {
+            builder.setNeutralButton("Remove chosen cover") { _, _ ->
+                executor.execute {
+                    GameArt.removeOwn(this, system, game.file)
+                    handler.post { refreshArt(game) }
+                }
+            }
+        }
+        if (previews.isEmpty()) {
+            builder.setMessage("No covers found online for this game.\n\n$ownTip").show()
+            return
+        }
+
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.setPadding(dp(16), dp(8), dp(16), dp(8))
+        val thumbH = dp(200)
+        val tiles = ArrayList<View>()
+        for ((candidate, file) in previews) {
+            val bitmap = GameArt.decode(file, dp(240)) ?: continue
+            val column = LinearLayout(this)
+            column.orientation = LinearLayout.VERTICAL
+            column.isFocusable = true
+            column.isClickable = true
+            column.background = getDrawable(R.drawable.row_bg)
+            column.setPadding(dp(8), dp(8), dp(8), dp(8))
+            val image = ImageView(this)
+            image.setImageBitmap(bitmap)
+            image.adjustViewBounds = true
+            image.scaleType = ImageView.ScaleType.FIT_CENTER
+            column.addView(image, LinearLayout.LayoutParams(WRAP, thumbH))
+            val label = TextView(this)
+            label.text = candidate.label.substringBefore(":")
+            label.setTextColor(Color.WHITE)
+            label.textSize = 13f
+            label.gravity = Gravity.CENTER
+            column.addView(label, LinearLayout.LayoutParams(MATCH, WRAP))
+            column.tag = candidate to file
+            val lp = LinearLayout.LayoutParams(WRAP, WRAP)
+            lp.marginEnd = dp(12)
+            row.addView(column, lp)
+            tiles.add(column)
+        }
+        val scroll = HorizontalScrollView(this)
+        scroll.addView(row)
+        val holder = LinearLayout(this)
+        holder.orientation = LinearLayout.VERTICAL
+        holder.addView(scroll)
+        val tip = TextView(this)
+        tip.text = ownTip
+        tip.setTextColor(0xFFB0BEC5.toInt())
+        tip.textSize = 13f
+        tip.setPadding(dp(24), dp(4), dp(24), dp(8))
+        holder.addView(tip)
+
+        val dialog = builder.setView(holder).create()
+        for (t in tiles) {
+            t.setOnClickListener {
+                @Suppress("UNCHECKED_CAST")
+                val choice = t.tag as Pair<CoverCandidate, File>
+                dialog.dismiss()
+                executor.execute {
+                    try {
+                        GameArt.applyChoice(this, system, game.file, choice.second, choice.first)
+                    } catch (e: Exception) {
+                        handler.post { Toast.makeText(this, "Couldn't save the cover", Toast.LENGTH_LONG).show() }
+                    }
+                    handler.post { refreshArt(game) }
+                }
+            }
+        }
+        dialog.show()
+        tiles.firstOrNull()?.requestFocus()
+    }
+
+    private fun refreshArt(game: ShelfGame) {
+        game.art = null
+        game.artRequested = false
+        signature = ""
+        loadGames()
+        shelf.invalidate()
     }
 
     companion object {

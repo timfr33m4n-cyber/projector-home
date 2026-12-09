@@ -174,13 +174,55 @@
 - Low-lag tips in Setup & tips. RetroArch's own settings can't be changed from outside on newer Android, so Run-Ahead is a one-time switch in RetroArch.
 
 
-### 1. WindowSwap sound: still muted (carried over from v1.4)
+### 1. WindowSwap sound: still muted (carried over from v1.4). Fixed in v1.5 ✓
 - In v1.4, windows still play silently even with sound switched on.
 - Most likely cause: the window video plays inside an embedded player from another site (e.g. YouTube or Vimeo) within the page. For security, the app's script can't reach inside it, so the unmute never arrives, and the embedded player has been told to start muted.
 - Plan, in order:
   1. Inspect the page in the projector's web view and report what's actually playing (direct video or embedded player, and from where).
   2. If it's an embedded player: rewrite its address to start with sound, or send it the player's own "unmute" command.
   3. Otherwise: find the site's own sound button and press it with a genuine simulated tap, which sites can't tell apart from a real finger.
+
+## v1.6 (built)
+
+### Retro Games: Mega Drive and SNES
+- Two new machine tiles in the Retro Games section, next to the Spectrum and C16:
+  - **Sega Mega Drive**: emulator Genesis Plus GX (core file `genesis_plus_gx_libretro_android.so`).
+  - **SNES**: emulator Snes9x (core file `snes9x_libretro_android.so`).
+- **3D picker with the right box for each machine:**
+  - Mega Drive: tall black plastic clamshell cases with the cover art (UK/PAL style).
+  - SNES: **UK/PAL-style wide cardboard boxes**.
+  - Themed backdrops: Mega Drive black and red, SNES grey and purple.
+- **Box art** from libretro's free collections ("Sega - Mega Drive - Genesis", "Nintendo - Super Nintendo Entertainment System"), which have very good coverage for these machines. Your own uploaded covers still take priority; otherwise a generated box in the machine's style.
+- **Game files:**
+  - Mega Drive: .md, .bin, .gen, .smd, .zip
+  - SNES: .sfc, .smc, .zip
+- **Wi-Fi page Games tab:** Mega Drive and SNES added to the machine list.
+- **Setup & tips** updated: in RetroArch, Online Updater → Core Downloader → "Sega - MS/GG/MD/CD (Genesis Plus GX)" and "Nintendo - SNES / SFC (Snes9x - Current)".
+- **Gamepad:** a USB or 2.4GHz pad is recommended for these two. Tips on mapping it in RetroArch go in Setup & tips.
+- **Lag:** Run-Ahead (1 frame) is especially worthwhile for these two. The guide will point to it.
+
+### Box art for Spectrum and C16 (fix)
+- **Problem:** Spectrum and C16 games show generated inlays instead of real covers.
+- **Likely causes:**
+  1. libretro's collection only matches *exact* names (e.g. "Manic Miner (1983)(Bug-Byte)"). Downloaded game files are usually named differently, so nothing matches.
+  2. libretro's Spectrum and Plus/4 collections are much thinner than its console ones.
+  3. After a miss, the app waits 7 days before trying again.
+- **Plan:**
+  - **Spectrum:** look games up by title in **ZXInfo**, the free open API for the ZXDB / Spectrum Computing database. It has scanned cassette inlays and loading screens for most Spectrum releases. Use the front inlay, else the loading screen.
+  - **Smarter matching for libretro (all machines):** fetch the collection's list of names once, then match loosely: ignore case, punctuation, underscores and the bracketed year/publisher tags, and take the closest title.
+  - **C16 / Plus/4:** libretro has no Plus/4 collection online, so C16 games get a much nicer generated inlay, or your own via Choose cover / the Wi-Fi page.
+  - **Choose a cover:** hold OK on a game for "Choose cover…". It shows the candidates found (inlay, loading screen, title screen) for you to pick, or "Use my own" (upload on the Wi-Fi page).
+  - **Fresh start:** this update clears the old "no art found" memory so every game is looked up again.
+  - Your own uploaded covers still always win.
+
+### Machine artwork on the emulator backgrounds
+- Each machine's game-picker backdrop gets a large, stylised illustration of the machine, drawn by the app:
+  - **ZX Spectrum 128K:** the black wedge with its keyboard and the rainbow flash.
+  - **Commodore 16 / Plus/4:** the dark charcoal case and keyboard.
+  - **Mega Drive:** the black console with its controller.
+  - **SNES:** the grey console with its controller.
+- Set softly into the background (dimmed, slightly out of focus) so the cases stay the star. Stylised drawings without brand logos.
+- The Retro Games section screen gets a matching collage of all the machines.
 
 ## Ideas for later
 

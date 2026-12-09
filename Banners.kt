@@ -246,6 +246,18 @@ object Banners {
         }
     }
 
+    /** Sega Mega Drive: black and red, with its joypad. */
+    fun megaDrive() = IconBanner("Mega Drive", 0xFF2B2B2B.toInt(), 0xFF8E0000.toInt()) { c, r, _ ->
+        val wide = RectF(r.centerX() - r.width() * 0.95f, r.top + r.height() * 0.10f, r.centerX() + r.width() * 0.95f, r.bottom)
+        MachineArt.megaDrivePad(c, wide)
+    }
+
+    /** SNES: grey and purple, with the PAL joypad. */
+    fun snes() = IconBanner("SNES", 0xFF9E9EAA.toInt(), 0xFF4A3B78.toInt()) { c, r, _ ->
+        val wide = RectF(r.centerX() - r.width() * 0.95f, r.top + r.height() * 0.15f, r.centerX() + r.width() * 0.95f, r.bottom - r.height() * 0.05f)
+        MachineArt.snesPad(c, wide)
+    }
+
     /** A cassette tape, used for the Retro Games tile. */
     fun drawCassette(c: Canvas, r: RectF, p: Paint) {
         val w = r.width()
