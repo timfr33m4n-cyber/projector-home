@@ -49,7 +49,7 @@ h1{font-weight:400;margin:4px 0 16px}
     <option value="c16">Commodore 16 / Plus/4</option>
     <option value="megadrive">Sega Mega Drive</option>
     <option value="snes">Super Nintendo (SNES)</option>
-    <option value="amiga">Commodore Amiga (games and Kickstart)</option>
+    <option value="arcade">Arcade (FinalBurn Neo)</option>
   </select>
 </div>
 <div id="uploader">
@@ -94,7 +94,7 @@ var GAME_TYPES = {
   c16: '.prg .tap .d64 .t64 .crt .p00',
   megadrive: '.md .bin .gen .smd .zip',
   snes: '.sfc .smc .zip',
-  amiga: '.adf .adz .dms .ipf .lha .hdf .m3u .zip, plus Kickstart ROMs (.rom .a500 .a1200) and rom.key'
+  arcade: '.zip from a FinalBurn Neo romset (e.g. pacman.zip, sf2.zip), not renamed or unzipped'
 };
 function size(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB'; }
 function load() {
@@ -142,10 +142,10 @@ function render() {
   var list = (kind == 'games') ? ((info.games || {})[to] || []) : (info[kind] || []);
   if (kind == 'games') {
     var note = 'Game files: ' + GAME_TYPES[to] + '. Optional cover: upload a picture with the same name as the game (e.g. Manic Miner.tzx + Manic Miner.jpg).';
-    if (to == 'amiga') {
-      var bios = (info.bios || []).filter(function (b) { return b.indexOf('kick') == 0 || b == 'rom.key'; });
-      note += bios.length ? ' Kickstarts installed: ' + bios.join(', ') + '.' :
-        ' No Kickstart yet: upload your Kickstart 1.3 and 3.1 files here and the projector will recognise them.';
+    if (to == 'arcade') {
+      var hasNeo = list.some(function (f) { return f.name.toLowerCase() == 'neogeo.zip'; });
+      note = 'Game files: ' + GAME_TYPES[to] + '. Covers (the original flyers) are found automatically. ' +
+        (hasNeo ? 'Neo Geo BIOS (neogeo.zip) is installed.' : 'For Neo Geo games, also upload neogeo.zip (the Neo Geo BIOS).');
     }
     el('note').textContent = note;
   } else {

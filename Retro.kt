@@ -19,11 +19,11 @@ import org.json.JSONObject
 import java.io.File
 import java.net.URLDecoder
 import java.net.URLEncoder
-import java.security.MessageDigest
 import kotlin.math.abs
+import kotlin.math.max
 
 /** The kind of box a machine's games came in. */
-enum class CaseStyle { TAPE, CLAMSHELL, CARDBOARD }
+enum class CaseStyle { TAPE, CLAMSHELL, CARDBOARD, FLYER }
 
 /** One emulated machine. */
 class RetroSystem(
@@ -72,13 +72,27 @@ object Retro {
         "Nintendo - Super Nintendo Entertainment System", 0xFF7E57C2.toInt(), CaseStyle.CARDBOARD, 1.40f, 0.22f
     )
 
-    val AMIGA = RetroSystem(
-        "amiga", "Commodore Amiga", "Amiga", "puae_libretro_android.so",
-        setOf("adf", "adz", "dms", "ipf", "lha", "hdf", "m3u", "zip", "uae"),
-        "Commodore - Amiga", 0xFF1E88E5.toInt(), CaseStyle.CARDBOARD, 0.72f, 0.20f
+    /** Arcade games: shown as their original flyers, standing like display cards. */
+    val ARCADE = RetroSystem(
+        "arcade", "Arcade", "Arcade", "fbneo_libretro_android.so",
+        setOf("zip", "7z"),
+        "FBNeo - Arcade Games", 0xFFFFC107.toInt(), CaseStyle.FLYER, 0.70f, 0.03f
     )
 
-    val ALL = listOf(SPECTRUM, C16, MEGADRIVE, SNES, AMIGA)
+    val ALL = listOf(SPECTRUM, C16, MEGADRIVE, SNES, ARCADE)
+
+    /** The arcade emulators you can pick per game: FinalBurn Neo by default. */
+    val ARCADE_CORES = listOf(
+        "fbneo_libretro_android.so" to "FinalBurn Neo",
+        "mame2003_plus_libretro_android.so" to "MAME 2003-Plus"
+    )
+
+    /** Arcade BIOS and support files: needed next to the games, but not games themselves. */
+    val ARCADE_BIOS = setOf(
+        "neogeo", "pgm", "skns", "decocass", "isgsm", "nmk004", "ym2608", "namcoc69", "namcoc70",
+        "namcoc75", "cchip", "bubsys", "midssio", "qsound", "hiscore", "stvbios", "megaplay",
+        "megatech", "neocdz", "naomi", "awbios", "cpzn1", "cpzn2", "taitofx1", "coh1000c", "coh1000t"
+    )
 
     val ART_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif")
 
@@ -98,6 +112,7 @@ object Retro {
     fun games(system: RetroSystem): List<File> =
         (folder(system).listFiles() ?: emptyArray<File>())
             .filter { it.isFile && it.extension.lowercase() in system.gameExtensions }
+            .filter { system.id != "arcade" || it.nameWithoutExtension.lowercase() !in ARCADE_BIOS }
             .sortedBy { displayName(it).lowercase() }
 
     /** "Manic_Miner (1983)(Bug-Byte).tzx" becomes "Manic Miner". */
@@ -108,6 +123,33 @@ object Retro {
             .trim()
         return clean.ifEmpty { base }
     }
+
+    /** The name to show: arcade "sf2.zip" becomes "Street Fighter II: The World Warrior". */
+    fun title(context: Context, system: RetroSystem, file: File): String {
+        if (system.id == "arcade") {
+            val full = ArcadeNames.cached(context, file.nameWithoutExtension)
+            if (full != null) {
+                val clean = full.replace(Regex("\\s*[(\\[][^)\\]]*[)\\]]"), "").trim()
+                return clean.ifEmpty { full }
+            }
+        }
+        return displayName(file)
+    }
+
+    private fun prefs(context: Context) = context.getSharedPreferences("retro", Context.MODE_PRIVATE)
+
+    /** The emulator file for this game: arcade games can each use a different one. */
+    fun coreFor(context: Context, system: RetroSystem, game: File): String {
+        if (system.id != "arcade") return system.core
+        val chosen = prefs(context).getString("core_" + system.id + "_" + game.name, null)
+        return if (chosen != null && ARCADE_CORES.any { it.first == chosen }) chosen else system.core
+    }
+
+    fun setCore(context: Context, system: RetroSystem, game: File, core: String) {
+        prefs(context).edit().putString("core_" + system.id + "_" + game.name, core).apply()
+    }
+
+    fun coreLabel(core: String): String = ARCADE_CORES.firstOrNull { it.first == core }?.second ?: core
 
     fun retroArchPackage(context: Context): String? = RETROARCH_PACKAGES.firstOrNull { pkg ->
         try {
@@ -131,7 +173,7 @@ object Retro {
         val intent = Intent(Intent.ACTION_MAIN)
         intent.setClassName(pkg, "com.retroarch.browser.retroactivity.RetroActivityFuture")
         intent.putExtra("ROM", game.absolutePath)
-        intent.putExtra("LIBRETRO", dataDir + "/cores/" + system.core)
+        intent.putExtra("LIBRETRO", dataDir + "/cores/" + coreFor(context, system, game))
         intent.putExtra("CONFIGFILE", storage + "/Android/data/" + pkg + "/files/retroarch.cfg")
         intent.putExtra("DATADIR", dataDir)
         intent.putExtra("SDCARD", storage)
@@ -329,6 +371,7 @@ object CoverSources {
     /** Every cover found online for a game, best first. Call from a background thread. */
     fun all(context: Context, system: RetroSystem, game: File): List<CoverCandidate> {
         lastProblem = null
+        if (system.id == "arcade") return arcade(context, system, game)
         val title = Retro.displayName(game)
         val list = ArrayList<CoverCandidate>()
         // A well-named file (e.g. "Road Rash II (USA, Europe).md") matches a picture exactly.
@@ -352,6 +395,26 @@ object CoverSources {
             // Not available.
         }
         return list.distinctBy { it.urls.first() }.sortedBy { it.priority }
+    }
+
+    /** Arcade: the zip's short name gives the full title, which names the flyer exactly. */
+    private fun arcade(context: Context, system: RetroSystem, game: File): List<CoverCandidate> {
+        ArcadeNames.ensure(context)
+        val full = ArcadeNames.cached(context, game.nameWithoutExtension)
+        if (full == null) {
+            lastProblem = if (ArcadeNames.ready(context)) {
+                "\"" + game.name + "\" isn't in the FinalBurn Neo game list (check it's from a FinalBurn Neo romset and hasn't been renamed)"
+            } else {
+                "Couldn't download the arcade game list (no internet?)"
+            }
+            return emptyList()
+        }
+        val name = libretroName(full) + ".png"
+        return listOf(
+            CoverCandidate("Flyer: $full", imageUrls(system, "Named_Boxarts", name), 1, "box"),
+            CoverCandidate("Title screen: $full", imageUrls(system, "Named_Titles", name), 2, "screen"),
+            CoverCandidate("In game: $full", imageUrls(system, "Named_Snaps", name), 3, "screen")
+        )
     }
 
     fun download(candidate: CoverCandidate, dest: File): Boolean {
@@ -558,16 +621,29 @@ object GameArt {
                 c.drawRect(0f, h * 0.16f, w, h * 0.18f, p)
                 titleTop = h * 0.32f
             }
-            "amiga" -> {
-                p.shader = LinearGradient(0f, 0f, w, h, 0xFF1565C0.toInt(), 0xFF0A1530.toInt(), Shader.TileMode.CLAMP)
+            "arcade" -> {
+                p.shader = LinearGradient(0f, 0f, 0f, h, 0xFF4A148C.toInt(), 0xFF0A0014.toInt(), Shader.TileMode.CLAMP)
                 c.drawRect(0f, 0f, w, h, p)
                 p.shader = null
-                p.color = 0xFFFF8F00.toInt()
-                c.drawRect(0f, h * 0.05f, w, h * 0.065f, p)
-                Banners.drawFloppy(c, RectF(w * 0.52f, h * 0.60f, w * 0.90f, h * 0.60f + w * 0.38f), p)
+                // Neon grid towards the horizon
+                p.color = 0xFFFF4081.toInt()
+                p.strokeWidth = max(1f, w * 0.008f)
+                val horizon = h * 0.62f
+                for (k in 0 until 7) {
+                    val y = horizon + (h - horizon) * (k * k) / 36f
+                    c.drawLine(0f, y, w, y, p)
+                }
+                for (k in -6..6) {
+                    c.drawLine(w / 2f + k * w * 0.04f, horizon, w / 2f + k * w * 0.30f, h, p)
+                }
+                p.color = 0xFFFFC107.toInt()
+                c.drawCircle(w / 2f, horizon, w * 0.22f, p)
+                p.color = 0xFF4A148C.toInt()
+                c.drawRect(0f, horizon, w, horizon + 1f, p)
+                Banners.drawJoystick(c, RectF(w * 0.30f, h * 0.70f, w * 0.70f, h * 0.96f), p)
                 p.reset()
                 p.isAntiAlias = true
-                titleTop = h * 0.20f
+                titleTop = h * 0.14f
             }
             "snes" -> {
                 c.drawColor(0xFFF2F2F4.toInt())
@@ -609,7 +685,7 @@ object GameArt {
             "spectrum" -> 0xFF0A0A0A.toInt()
             "c16" -> 0xFF37474F.toInt()
             "megadrive" -> 0xFF0B0B0B.toInt()
-            "amiga" -> 0xFF0D1B3A.toInt()
+            "arcade" -> 0xFF2A0845.toInt()
             else -> 0xFFE8E8EC.toInt()
         }
         c.drawColor(background)
@@ -644,73 +720,72 @@ object GameArt {
 }
 
 /**
- * Amiga Kickstart ROMs. The emulator (PUAE) finds them by these exact names in
- * RetroArch's System/BIOS folder, which you point at Download/ProjectorHome/BIOS.
+ * Arcade game names. Arcade zips have short names ("sf2.zip"); libretro's list maps them
+ * to full titles, which is also how the flyer pictures are named. Downloaded once, then
+ * refreshed every couple of months.
  */
-object Kickstart {
+object ArcadeNames {
 
-    /** MD5 checksum to (filename the emulator wants, friendly name). */
-    private val KNOWN = mapOf(
-        "85ad74194e87c08904327de1a9443b7a" to ("kick33180.A500" to "Kickstart 1.2 (A500)"),
-        "82a21c1890cae844b3df741f2762d48d" to ("kick34005.A500" to "Kickstart 1.3 (A500)"),
-        "dc10d7bdd1b6f450773dfb558477c230" to ("kick37175.A500" to "Kickstart 2.04 (A500+)"),
-        "465646c9b6729f77eea5314d1f057951" to ("kick37350.A600" to "Kickstart 2.05 (A600)"),
-        "e40a5dfb3d017ba8779faba30cbd1c8e" to ("kick40063.A600" to "Kickstart 3.1 (A600)"),
-        "b7cc148386aa631136f510cd29e42fc3" to ("kick39106.A1200" to "Kickstart 3.0 (A1200)"),
-        "646773759326fbac3b2311fd8c8793ee" to ("kick40068.A1200" to "Kickstart 3.1 (A1200)"),
-        "9bdedde6a4f33555b4a270c8ca53297d" to ("kick40068.A4000" to "Kickstart 3.1 (A4000)")
-    )
+    private const val LIST_URL =
+        "https://raw.githubusercontent.com/libretro/libretro-database/master/metadat/fbneo-split/FBNeo%20-%20Arcade%20Games.dat"
+    private const val MAX_AGE_MS = 60L * 24 * 60 * 60 * 1000
 
-    /** File types that might be a Kickstart (or the Amiga Forever key). */
-    val EXTENSIONS = setOf("rom", "a500", "a600", "a1200", "a4000", "bin", "key")
+    @Volatile
+    private var names: Map<String, String>? = null
 
-    fun folder(): File {
-        val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        return File(base, "ProjectorHome/BIOS").apply { mkdirs() }
+    private fun file(context: Context) = File(context.filesDir, "arcade-names.txt")
+
+    fun ready(context: Context): Boolean = load(context) != null
+
+    /** The full title from the saved list, without going online. */
+    fun cached(context: Context, shortName: String): String? = load(context)?.get(shortName.lowercase())
+
+    @Synchronized
+    private fun load(context: Context): Map<String, String>? {
+        names?.let { return it }
+        val f = file(context)
+        if (!f.exists() || f.length() == 0L) return null
+        val map = HashMap<String, String>()
+        f.forEachLine { line ->
+            val tab = line.indexOf('\t')
+            if (tab > 0) map[line.substring(0, tab)] = line.substring(tab + 1)
+        }
+        names = map
+        return map
     }
 
-    fun installed(): List<String> =
-        (folder().listFiles() ?: emptyArray<File>()).filter { it.isFile }.map { it.name }.sorted()
+    /** Downloads the list if it's missing or old. Background thread only. Returns true if it was updated. */
+    @Synchronized
+    fun ensure(context: Context): Boolean {
+        val f = file(context)
+        if (f.exists() && f.length() > 0 && System.currentTimeMillis() - f.lastModified() < MAX_AGE_MS) return false
+        val text = try {
+            Http.get(LIST_URL)
+        } catch (e: Exception) {
+            return false
+        }
+        val map = parse(text)
+        if (map.isEmpty()) return false
+        f.writeText(map.entries.joinToString("\n") { it.key + "\t" + it.value })
+        names = map
+        return true
+    }
 
-    private fun md5(file: File): String {
-        val digest = MessageDigest.getInstance("MD5")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                digest.update(buffer, 0, n)
+    /** Reads entries like: game ( name "Pac-Man (Midway)" ... rom ( name pacman.zip ... ). */
+    private fun parse(text: String): Map<String, String> {
+        val map = HashMap<String, String>()
+        var title: String? = null
+        for (raw in text.lineSequence()) {
+            val line = raw.trim()
+            if (line.startsWith("game (")) {
+                title = null
+            } else if (title == null && line.startsWith("name \"")) {
+                title = line.substring(6).substringBeforeLast('"')
+            } else if (line.startsWith("rom ( name ") && title != null) {
+                val zip = line.removePrefix("rom ( name ").substringBefore(' ')
+                if (zip.endsWith(".zip")) map.putIfAbsent(zip.removeSuffix(".zip").lowercase(), title)
             }
         }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
-
-    /**
-     * Looks at an uploaded file. A known Kickstart is moved into the BIOS folder under the
-     * name the emulator expects. Returns a message for the upload page, or null if the file
-     * isn't a Kickstart at all.
-     */
-    fun handleUpload(file: File): String? {
-        val ext = file.extension.lowercase()
-        if (ext == "key") {
-            file.copyTo(File(folder(), "rom.key"), overwrite = true)
-            file.delete()
-            return "Amiga Forever key installed as rom.key"
-        }
-        val size = file.length()
-        val looksLikeRom = ext in EXTENSIONS || size == 262144L || size == 524288L
-        if (!looksLikeRom) return null
-        val known = KNOWN[md5(file)]
-        if (known != null) {
-            file.copyTo(File(folder(), known.first), overwrite = true)
-            file.delete()
-            return known.second + " installed as " + known.first
-        }
-        if (ext in EXTENSIONS) {
-            file.copyTo(File(folder(), file.name), overwrite = true)
-            file.delete()
-            return "Saved to the BIOS folder, but it isn't a standard Kickstart I recognise (it may be an encrypted Amiga Forever ROM: upload rom.key too)"
-        }
-        return null
+        return map
     }
 }

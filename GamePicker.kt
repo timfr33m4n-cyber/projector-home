@@ -134,7 +134,7 @@ class CaseShelfView(context: Context, private val system: RetroSystem) : View(co
         "spectrum" -> 0xFF1A1A1A.toInt()
         "c16" -> 0xFF37474F.toInt()
         "megadrive" -> 0xFF2A0C0C.toInt()
-        "amiga" -> 0xFF0D47A1.toInt()
+        "arcade" -> 0xFF38006B.toInt()
         else -> 0xFF3A3550.toInt()
     }
 
@@ -142,7 +142,7 @@ class CaseShelfView(context: Context, private val system: RetroSystem) : View(co
         "spectrum" -> 0xCC000000.toInt()
         "c16" -> 0xCC14191C.toInt()
         "megadrive" -> 0xCC050505.toInt()
-        "amiga" -> 0xCC020812.toInt()
+        "arcade" -> 0xCC07000E.toInt()
         else -> 0xCC15131F.toInt()
     }
 
@@ -173,6 +173,14 @@ class CaseShelfView(context: Context, private val system: RetroSystem) : View(co
                 c.drawPath(stripe, p)
             }
             p.alpha = 255
+        } else if (system.id == "arcade") {
+            // Neon lines across the top, like a cabinet's side art.
+            val neon = intArrayOf(0x55FF4081, 0x4400E5FF, 0x33FFC107)
+            for (i in neon.indices) {
+                p.color = neon[i]
+                val y = h * (0.06f + i * 0.025f)
+                c.drawRect(0f, y, w, y + h * 0.008f, p)
+            }
         } else if (system.id == "c16") {
             p.color = 0x2290A4AE
             var y = h * 0.08f
@@ -183,7 +191,7 @@ class CaseShelfView(context: Context, private val system: RetroSystem) : View(co
         }
 
         // The machine itself, large and dimmed in the lower right.
-        val art = if (system.id == "megadrive" || system.id == "snes" || system.id == "amiga") {
+        val art = if (system.id == "megadrive" || system.id == "snes" || system.id == "arcade") {
             RectF(w * 0.50f, h * 0.50f, w * 0.99f, h * 0.97f)
         } else {
             RectF(w * 0.56f, h * 0.56f, w * 0.99f, h * 0.97f)
@@ -283,6 +291,13 @@ class CaseShelfView(context: Context, private val system: RetroSystem) : View(co
                     canvas.drawPath(path, shadePaint)
                 }
             }
+            CaseStyle.FLYER -> {
+                // Glossy printed paper.
+                shadePaint.style = Paint.Style.FILL
+                shadePaint.shader = LinearGradient(dst[0], dst[1], dst[4], dst[5], 0x30FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+                canvas.drawPath(path, shadePaint)
+                shadePaint.shader = null
+            }
             CaseStyle.CARDBOARD -> {
                 shadePaint.style = Paint.Style.FILL
                 shadePaint.shader = LinearGradient(dst[0], dst[1], dst[6], dst[7], 0x00000000, 0x22000000, Shader.TileMode.CLAMP)
@@ -367,7 +382,8 @@ class GamePickerActivity : Activity() {
 
         val help = text(14f)
         help.alpha = 0.7f
-        help.text = "◀ ▶  browse      ▲ ▼  jump 5      OK  play      hold OK  choose cover"
+        help.text = "◀ ▶  browse      ▲ ▼  jump 5      OK  play      hold OK  " +
+            (if (system.id == "arcade") "cover / emulator" else "choose cover")
         val helpParams = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END)
         helpParams.setMargins(0, dp(36), dp(48), 0)
         root.addView(help, helpParams)
@@ -398,6 +414,21 @@ class GamePickerActivity : Activity() {
         setContentView(root)
         shelf.onSelectionChanged = { i -> showDetails(i) }
         shelf.needArt = { game -> loadArt(game) }
+
+        // Arcade: fetch the list of full game names once, then show the proper titles.
+        if (system.id == "arcade") {
+            executor.execute {
+                if (ArcadeNames.ensure(this)) {
+                    handler.post {
+                        if (!isFinishing) {
+                            signature = ""
+                            games = emptyList()
+                            loadGames()
+                        }
+                    }
+                }
+            }
+        }
     }
 
     override fun onResume() {
@@ -429,7 +460,7 @@ class GamePickerActivity : Activity() {
     private fun artWidth(): Int = (resources.displayMetrics.heightPixels * 0.35f * max(1f, system.caseAspect)).toInt().coerceIn(200, 700)
 
     private fun loadGames() {
-        val files = Retro.games(system)
+        val files = Retro.games(system).sortedBy { Retro.title(this, system, it).lowercase() }
         val sig = files.joinToString("|") { it.name + ":" + it.lastModified() } + "#" +
             files.joinToString("|") { (GameArt.ownArt(it)?.lastModified() ?: 0L).toString() }
         if (sig == signature) return
@@ -438,7 +469,7 @@ class GamePickerActivity : Activity() {
         val keep = games.associateBy { it.file.name }
         games = files.map { f ->
             val existing = keep[f.name]
-            if (existing != null && GameArt.ownArt(f) == null) existing else ShelfGame(f, Retro.displayName(f))
+            if (existing != null && GameArt.ownArt(f) == null) existing else ShelfGame(f, Retro.title(this, system, f))
         }
         val spineHeight = (resources.displayMetrics.heightPixels * 0.5f).toInt().coerceIn(200, 600)
         for (g in games) if (g.spine == null) g.spine = GameArt.spine(system, g.title, spineHeight)
@@ -450,7 +481,7 @@ class GamePickerActivity : Activity() {
                 (if (address != null) "On your phone, open $address → Games → " + system.name + ", and upload game files."
                 else "Turn on Wi-Fi transfer in Launcher settings, then upload games from your phone.") +
                 "\n\nGame files: " + system.gameExtensions.sorted().joinToString(", ") { "." + it } +
-                kickstartNote()
+                arcadeNote()
             emptyView.visibility = View.VISIBLE
             titleView.text = ""
             detailView.text = ""
@@ -468,14 +499,36 @@ class GamePickerActivity : Activity() {
         shelf.invalidate()
     }
 
-    private fun kickstartNote(): String {
-        if (system.id != "amiga") return ""
-        val roms = Kickstart.installed().filter { it.startsWith("kick") }
-        return if (roms.isEmpty()) {
-            "\n\nAmiga games also need a Kickstart: upload kick34005.A500 (1.3) and kick40068.A1200 (3.1) on the same page."
-        } else {
-            "\n\nKickstarts installed: " + roms.joinToString(", ")
+    private fun arcadeNote(): String {
+        if (system.id != "arcade") return ""
+        return "\n\nArcade games are zips from a FinalBurn Neo romset, e.g. pacman.zip or sf2.zip. Don't rename or unzip them. " +
+            "Neo Geo games also need neogeo.zip uploaded with them."
+    }
+
+    /** Arcade only: hold OK offers covers or the other emulator. */
+    private fun gameMenu() {
+        if (system.id != "arcade") {
+            chooseCover()
+            return
         }
+        val game = games.getOrNull(shelf.selected) ?: return
+        val current = Retro.coreFor(this, system, game.file)
+        val items = ArrayList<String>()
+        items.add("Choose cover")
+        for ((core, label) in Retro.ARCADE_CORES) {
+            items.add("Play with " + label + (if (core == current) "   ✓" else ""))
+        }
+        AlertDialog.Builder(this, DIALOG_THEME)
+            .setTitle(game.title)
+            .setItems(items.toTypedArray()) { _, which ->
+                if (which == 0) {
+                    chooseCover()
+                } else {
+                    Retro.setCore(this, system, game.file, Retro.ARCADE_CORES[which - 1].first)
+                    play()
+                }
+            }
+            .show()
     }
 
     private fun loadArt(game: ShelfGame) {
@@ -497,7 +550,8 @@ class GamePickerActivity : Activity() {
         titleView.text = game.title
         val played = prefs().getLong("played_" + system.id + "_" + game.file.name, 0L)
         val lastPlayed = if (played > 0) "Last played " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(played)) else "Not played yet"
-        detailView.text = game.file.name + "      ·      " + lastPlayed + "      ·      " + (i + 1) + " of " + games.size
+        val emulator = if (system.id == "arcade") "      ·      " + Retro.coreLabel(Retro.coreFor(this, system, game.file)) else ""
+        detailView.text = game.file.name + "      ·      " + lastPlayed + emulator + "      ·      " + (i + 1) + " of " + games.size
     }
 
     // ---------- Remote control ----------
@@ -524,7 +578,7 @@ class GamePickerActivity : Activity() {
                 if (event.repeatCount == 0) play()
             }
             KeyEvent.KEYCODE_MENU -> {
-                if (event.repeatCount == 0) chooseCover()
+                if (event.repeatCount == 0) gameMenu()
             }
             else -> return super.onKeyDown(keyCode, event)
         }
@@ -534,7 +588,7 @@ class GamePickerActivity : Activity() {
     override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
         if (isOk(keyCode) && games.isNotEmpty()) {
             longPressed = true
-            chooseCover()
+            gameMenu()
             return true
         }
         return super.onKeyLongPress(keyCode, event)
@@ -555,9 +609,6 @@ class GamePickerActivity : Activity() {
             .putString("last_" + system.id, game.file.name)
             .putLong("played_" + system.id + "_" + game.file.name, System.currentTimeMillis())
             .apply()
-        if (system.id == "amiga" && Kickstart.installed().none { it.startsWith("kick") }) {
-            Toast.makeText(this, "No Kickstart uploaded yet: the Amiga needs one to start (see Setup & tips).", Toast.LENGTH_LONG).show()
-        }
         val error = Retro.launch(this, system, game.file)
         if (error != null) Toast.makeText(this, error, Toast.LENGTH_LONG).show()
         showDetails(shelf.selected)

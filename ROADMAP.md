@@ -240,6 +240,18 @@
 ### Fixes
 - Setup & tips: core names corrected ("Snes9x", not "Snes9x - Current"), Amiga steps added.
 
+## v1.8 (built)
+
+### Amiga removed
+- Too slow on the projector (PUAE and PUAE 2021 both stuttered), so the Amiga tile, Kickstart handling and upload option are gone. Files already uploaded stay in Download/ProjectorHome.
+
+### Arcade added
+- New **Arcade** tile (emulator: FinalBurn Neo). Games are zips from a FinalBurn Neo romset (pacman.zip, sf2.zip…), not renamed or unzipped.
+- Short names become full titles ("sf2" becomes "Street Fighter II: The World Warrior") using libretro's FinalBurn Neo list, downloaded once.
+- Games stand on the shelf as their original **arcade flyers**, with title screens and in-game shots as other choices. Neon purple shelf with arcade cabinets.
+- neogeo.zip (Neo Geo BIOS) is uploaded with the games and hidden from the shelf. The Wi-Fi page says whether it's there.
+- Hold OK on a game: choose a cover, or switch that game to **MAME 2003-Plus** (remembered per game).
+
 ## Ideas for later
 
 ### Possible later update: Decca Colour tile (planned, not scheduled)

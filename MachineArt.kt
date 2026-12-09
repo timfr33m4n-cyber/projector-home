@@ -32,9 +32,10 @@ object MachineArt {
                 snesConsole(c, RectF(r.left, r.top, r.left + r.width() * 0.66f, r.bottom - r.height() * 0.08f))
                 snesPad(c, RectF(r.left + r.width() * 0.50f, r.top + r.height() * 0.50f, r.right, r.bottom))
             }
-            "amiga" -> {
-                amiga(c, RectF(r.left, r.top, r.left + r.width() * 0.84f, r.bottom))
-                amigaMouse(c, RectF(r.left + r.width() * 0.86f, r.top + r.height() * 0.55f, r.right, r.bottom))
+            "arcade" -> {
+                val cabW = minOf(r.height() * 0.46f, r.width() / 2.2f)
+                cabinet(c, RectF(r.right - cabW * 2.15f, r.top + r.height() * 0.06f, r.right - cabW * 1.15f, r.bottom), 0xFF6A1B9A.toInt())
+                cabinet(c, RectF(r.right - cabW * 1.05f, r.top, r.right - cabW * 0.05f, r.bottom), 0xFFC62828.toInt())
             }
         }
     }
@@ -134,74 +135,67 @@ object MachineArt {
         }
     }
 
-    /** The Amiga 500: cream wedge with its keyboard and the floppy drive on the side. */
-    fun amiga(c: Canvas, r: RectF) {
+    /** An upright arcade cabinet, side-on slightly: marquee, screen, control panel, coin door. */
+    fun cabinet(c: Canvas, r: RectF, colour: Int) {
         val p = paint()
         val w = r.width()
         val h = r.height()
+        // Body
         val body = Path()
-        body.moveTo(r.left + w * 0.03f, r.top + h * 0.18f)
-        body.lineTo(r.right - w * 0.03f, r.top + h * 0.18f)
-        body.lineTo(r.right, r.bottom)
-        body.lineTo(r.left, r.bottom)
+        body.moveTo(r.left + w * 0.05f, r.top)
+        body.lineTo(r.right - w * 0.05f, r.top)
+        body.lineTo(r.right - w * 0.05f, r.top + h * 0.50f)
+        body.lineTo(r.right, r.top + h * 0.60f)
+        body.lineTo(r.right - w * 0.05f, r.bottom)
+        body.lineTo(r.left + w * 0.05f, r.bottom)
+        body.lineTo(r.left, r.top + h * 0.60f)
+        body.lineTo(r.left + w * 0.05f, r.top + h * 0.50f)
         body.close()
-        p.shader = LinearGradient(0f, r.top, 0f, r.bottom, 0xFFEDE7D6.toInt(), 0xFFC9C1AA.toInt(), Shader.TileMode.CLAMP)
+        p.shader = LinearGradient(r.left, 0f, r.right, 0f, colour, 0xFF120018.toInt(), Shader.TileMode.CLAMP)
         c.drawPath(body, p)
         p.shader = null
-        p.color = 0xFFD8D0BA.toInt()
-        c.drawRect(r.left + w * 0.03f, r.top + h * 0.18f, r.right - w * 0.03f, r.top + h * 0.22f, p)
-        // Function keys row (darker) and main keys
-        val left = r.left + w * 0.06f
-        val right = r.right - w * 0.20f
-        val top = r.top + h * 0.28f
-        val bottom = r.bottom - h * 0.10f
-        val cols = 14
-        val rows = 6
-        val kw = (right - left) / cols
-        val kh = (bottom - top) / rows
-        for (row in 0 until rows) {
-            for (col in 0 until cols) {
-                if (row == rows - 1 && col in 3..10 && col != 3) continue
-                val x = left + col * kw + (if (row == 0) 0f else row * kw * 0.1f)
-                val y = top + row * kh
-                val keyW = if (row == rows - 1 && col == 3) kw * 8f else kw
-                p.color = if (row == 0) 0xFF9E9684.toInt() else 0xFFF5F0E2.toInt()
-                c.drawRoundRect(RectF(x + kw * 0.08f, y + kh * 0.12f, x + keyW - kw * 0.08f, y + kh * 0.88f), kw * 0.12f, kw * 0.12f, p)
-                p.color = 0xFFB8AF98.toInt()
-                c.drawRect(x + kw * 0.08f, y + kh * 0.80f, x + keyW - kw * 0.08f, y + kh * 0.88f, p)
-            }
+        // Marquee
+        p.shader = LinearGradient(r.left, r.top, r.right, r.top, 0xFFFFEB3B.toInt(), 0xFFFF4081.toInt(), Shader.TileMode.CLAMP)
+        c.drawRect(r.left + w * 0.10f, r.top + h * 0.03f, r.right - w * 0.10f, r.top + h * 0.12f, p)
+        p.shader = null
+        // Screen bezel and glowing screen
+        p.color = 0xFF0A0A0A.toInt()
+        c.drawRect(r.left + w * 0.10f, r.top + h * 0.15f, r.right - w * 0.10f, r.top + h * 0.48f, p)
+        p.shader = LinearGradient(0f, r.top + h * 0.18f, 0f, r.top + h * 0.45f, 0xFF00E5FF.toInt(), 0xFF1A237E.toInt(), Shader.TileMode.CLAMP)
+        c.drawRect(r.left + w * 0.16f, r.top + h * 0.18f, r.right - w * 0.16f, r.top + h * 0.45f, p)
+        p.shader = null
+        // Little invaders on the screen
+        p.color = 0xFFFFFFFF.toInt()
+        val px = w * 0.035f
+        for (k in 0 until 3) {
+            val x = r.left + w * (0.25f + k * 0.18f)
+            val y = r.top + h * 0.24f
+            c.drawRect(x, y, x + px * 3, y + px * 1.5f, p)
+            c.drawRect(x - px * 0.5f, y + px * 1.5f, x + px * 3.5f, y + px * 2.5f, p)
         }
-        // Number pad block
-        p.color = 0xFFF5F0E2.toInt()
-        for (row in 1 until rows) {
-            for (col in 0 until 3) {
-                val x = r.right - w * 0.17f + col * kw
-                val y = top + row * kh
-                c.drawRoundRect(RectF(x + kw * 0.08f, y + kh * 0.12f, x + kw * 0.92f, y + kh * 0.88f), kw * 0.12f, kw * 0.12f, p)
-            }
-        }
-        // Floppy drive slot on the right-hand side, and the power light
-        p.color = 0xFF3E3A30.toInt()
-        c.drawRect(r.right - w * 0.02f, r.top + h * 0.45f, r.right + w * 0.005f, r.top + h * 0.62f, p)
-        p.color = 0xFF66BB6A.toInt()
-        c.drawCircle(r.left + w * 0.05f, r.top + h * 0.25f, h * 0.012f, p)
-    }
-
-    /** The Amiga's two-button mouse. */
-    fun amigaMouse(c: Canvas, r: RectF) {
-        val p = paint()
-        val w = r.width()
-        val h = r.height()
-        p.color = 0xFFE7E0CC.toInt()
-        c.drawRoundRect(RectF(r.left, r.top, r.right, r.bottom), w * 0.35f, w * 0.35f, p)
-        p.color = 0xFF9E9684.toInt()
-        c.drawRect(r.left + w * 0.10f, r.top + h * 0.06f, r.centerX() - w * 0.03f, r.top + h * 0.30f, p)
-        c.drawRect(r.centerX() + w * 0.03f, r.top + h * 0.06f, r.right - w * 0.10f, r.top + h * 0.30f, p)
-        // The cable
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = w * 0.05f
-        p.color = 0xFFCFC7B2.toInt()
-        c.drawLine(r.centerX(), r.top, r.centerX(), r.top - h * 0.3f, p)
+        p.color = 0xFF76FF03.toInt()
+        c.drawRect(r.centerX() - px * 1.5f, r.top + h * 0.40f, r.centerX() + px * 1.5f, r.top + h * 0.43f, p)
+        // Control panel with stick and buttons
+        p.color = 0xFF212121.toInt()
+        val panel = Path()
+        panel.moveTo(r.left + w * 0.02f, r.top + h * 0.56f)
+        panel.lineTo(r.right - w * 0.02f, r.top + h * 0.56f)
+        panel.lineTo(r.right, r.top + h * 0.64f)
+        panel.lineTo(r.left, r.top + h * 0.64f)
+        panel.close()
+        c.drawPath(panel, p)
+        p.color = 0xFFE53935.toInt()
+        c.drawCircle(r.left + w * 0.28f, r.top + h * 0.555f, w * 0.05f, p)
+        p.color = 0xFFFFC107.toInt()
+        c.drawCircle(r.left + w * 0.60f, r.top + h * 0.60f, w * 0.035f, p)
+        p.color = 0xFF29B6F6.toInt()
+        c.drawCircle(r.left + w * 0.74f, r.top + h * 0.60f, w * 0.035f, p)
+        // Coin door
+        p.color = 0xFF37474F.toInt()
+        c.drawRect(r.left + w * 0.32f, r.top + h * 0.72f, r.right - w * 0.32f, r.top + h * 0.86f, p)
+        p.color = 0xFFFF6F00.toInt()
+        c.drawRect(r.left + w * 0.38f, r.top + h * 0.75f, r.left + w * 0.46f, r.top + h * 0.79f, p)
+        c.drawRect(r.right - w * 0.46f, r.top + h * 0.75f, r.right - w * 0.38f, r.top + h * 0.79f, p)
     }
 
     /** The Mega Drive: black console with its round raised centre. */
@@ -353,9 +347,9 @@ class MachineCollage : Drawable() {
         val bottom = h * 0.98f
         MachineArt.spectrum(canvas, RectF(w * 0.01f, top, w * 0.19f, bottom))
         MachineArt.c16(canvas, RectF(w * 0.20f, top + h * 0.02f, w * 0.39f, bottom))
-        MachineArt.scene(canvas, Retro.AMIGA, RectF(w * 0.40f, top, w * 0.60f, bottom))
-        MachineArt.scene(canvas, Retro.MEGADRIVE, RectF(w * 0.61f, top, w * 0.80f, bottom))
-        MachineArt.scene(canvas, Retro.SNES, RectF(w * 0.81f, top, w * 0.99f, bottom))
+        MachineArt.scene(canvas, Retro.MEGADRIVE, RectF(w * 0.40f, top, w * 0.60f, bottom))
+        MachineArt.scene(canvas, Retro.SNES, RectF(w * 0.61f, top, w * 0.80f, bottom))
+        MachineArt.scene(canvas, Retro.ARCADE, RectF(w * 0.81f, h * 0.58f, w * 0.99f, bottom))
         canvas.restoreToCount(layer)
 
         // Fade the art into the background towards the top.

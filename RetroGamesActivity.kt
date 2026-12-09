@@ -48,7 +48,7 @@ class RetroGamesActivity : Activity() {
                 "spectrum" -> Banners.spectrum()
                 "c16" -> Banners.c16()
                 "megadrive" -> Banners.megaDrive()
-                "amiga" -> Banners.amiga()
+                "arcade" -> Banners.arcade()
                 else -> Banners.snes()
             }
             val tile = tile(banner) {
@@ -127,12 +127,14 @@ class RetroGamesActivity : Activity() {
    • "Commodore - C16/Plus/4 (VICE xplus4)"
    • "Sega - MS/GG/MD/CD (Genesis Plus GX)"
    • "Nintendo - SNES / SFC (Snes9x)" (not the 2005 or 2010 versions)
-   • "Commodore - Amiga (PUAE)"
+   • "Arcade (FinalBurn Neo)"
+   • "Arcade (MAME 2003-Plus)" (a backup for games FinalBurn Neo won't run)
 
-3. Amiga Kickstart (once, for the Amiga only)
-   • Upload your Kickstart files on the Wi-Fi page (Games → Commodore Amiga). The projector recognises them and names them correctly. Best to have 1.3 (kick34005.A500) and 3.1 (kick40068.A1200).
-   • In RetroArch: Settings → Directory → System/BIOS → choose Download/ProjectorHome/BIOS.
-   • Amiga games: .adf floppies, .lha WHDLoad packs (load fastest), .hdf hard-drive images, .m3u for multi-disk games.
+3. Arcade games
+   • Each game is one zip with a short name, e.g. pacman.zip, sf2.zip, mslug.zip. Use files from a FinalBurn Neo romset, and don't rename or unzip them.
+   • Neo Geo games also need neogeo.zip (the Neo Geo BIOS): upload it with the games. It stays hidden on the shelf.
+   • Hold OK on a game to switch it to MAME 2003-Plus if it won't start (MAME 2003-Plus needs files from its own romset).
+   • Controls: Select inserts a coin, Start starts the game.
 
 4. Add games from your phone
    • Open $address → Games, pick the machine, and upload game files.
@@ -141,12 +143,11 @@ class RetroGamesActivity : Activity() {
 
 5. Covers
    • Covers are found automatically where possible. Hold OK on a game to choose a different one.
-   • Spectrum covers come from the ZXDB / Spectrum Computing database; Mega Drive, SNES and Amiga from libretro's collection.
+   • Spectrum covers come from the ZXDB / Spectrum Computing database; Mega Drive and SNES from libretro's collection; arcade games show their original flyers.
 
-6. Gamepads and mouse
+6. Gamepads
    • Plug in a USB pad, or pair a Bluetooth one in the projector's settings. RetroArch usually sets it up by itself.
    • If buttons are wrong: RetroArch → Settings → Input → Port 1 Controls.
-   • Amiga point-and-click games work with a USB mouse.
 
 7. Less input lag
    • Projector picture settings: keystone correction 0, motion smoothing / MEMC off, picture enhancements off, game mode on if available.

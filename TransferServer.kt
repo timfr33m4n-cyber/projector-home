@@ -207,13 +207,6 @@ class TransferServer(private val context: Context, private val onChanged: (Strin
             games.put(system.id, arr)
         }
         result.put("games", games)
-        val bios = JSONArray()
-        try {
-            for (n in Kickstart.installed()) bios.put(n)
-        } catch (e: Exception) {
-            // BIOS folder not readable yet.
-        }
-        result.put("bios", bios)
         val mags = JSONArray()
         for (m in MagazineStore(context).all()) mags.put(m.toJson())
         result.put("magazines", mags)
@@ -234,7 +227,6 @@ class TransferServer(private val context: Context, private val onChanged: (Strin
         val system = Retro.byId(kind)
         val allowed = when {
             kind == "music" -> Media.AUDIO_EXT
-            system != null && system.id == "amiga" -> system.gameExtensions + Retro.ART_EXTENSIONS + Kickstart.EXTENSIONS
             system != null -> system.gameExtensions + Retro.ART_EXTENSIONS
             else -> Media.IMAGE_EXT
         }
@@ -270,13 +262,8 @@ class TransferServer(private val context: Context, private val onChanged: (Strin
         } finally {
             if (temp.exists()) temp.delete()
         }
-        // Amiga Kickstarts are recognised and moved into the BIOS folder with the right name.
-        val message = if (system != null && system.id == "amiga") {
-            try {
-                Kickstart.handleUpload(File(dir, name))
-            } catch (e: Exception) {
-                "Saved, but couldn't check it: " + (e.message ?: "error")
-            }
+        val message = if (system != null && system.id == "arcade" && name.substringBeforeLast('.').lowercase() in Retro.ARCADE_BIOS) {
+            "BIOS file, kept next to the games (not shown on the shelf)"
         } else {
             null
         }

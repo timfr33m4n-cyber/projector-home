@@ -258,40 +258,38 @@ object Banners {
         MachineArt.snesPad(c, wide)
     }
 
-    /** Commodore Amiga: Workbench-style blue with a 3.5" floppy disk. */
-    fun amiga() = IconBanner("Amiga", 0xFF1E88E5.toInt(), 0xFF0D2A6B.toInt()) { c, r, p ->
-        drawFloppy(c, RectF(r.left + r.width() * 0.08f, r.top + r.height() * 0.04f, r.right - r.width() * 0.08f, r.bottom - r.height() * 0.04f), p)
+    /** Arcade: neon purple with a joystick and fire buttons. */
+    fun arcade() = IconBanner("Arcade", 0xFFAD1457.toInt(), 0xFF311B92.toInt()) { c, r, p ->
+        drawJoystick(c, RectF(r.left - r.width() * 0.10f, r.top + r.height() * 0.05f, r.right + r.width() * 0.10f, r.bottom), p)
     }
 
-    /** A 3.5" floppy disk. */
-    fun drawFloppy(c: Canvas, r: RectF, p: Paint) {
+    /** An arcade control panel: ball-top joystick and three fire buttons. */
+    fun drawJoystick(c: Canvas, r: RectF, p: Paint) {
         val w = r.width()
         val h = r.height()
         p.style = Paint.Style.FILL
-        // Body with the clipped corner
-        val body = Path()
-        body.moveTo(r.left, r.top)
-        body.lineTo(r.right - w * 0.10f, r.top)
-        body.lineTo(r.right, r.top + h * 0.10f)
-        body.lineTo(r.right, r.bottom)
-        body.lineTo(r.left, r.bottom)
-        body.close()
-        p.color = 0xFF263238.toInt()
-        c.drawPath(body, p)
-        // Metal shutter
-        p.color = 0xFFB0BEC5.toInt()
-        c.drawRect(r.left + w * 0.24f, r.top, r.right - w * 0.20f, r.top + h * 0.34f, p)
-        p.color = 0xFF263238.toInt()
-        c.drawRect(r.left + w * 0.52f, r.top + h * 0.05f, r.left + w * 0.62f, r.top + h * 0.28f, p)
-        // Label
-        p.color = 0xFFFFF8E1.toInt()
-        c.drawRect(r.left + w * 0.12f, r.top + h * 0.46f, r.right - w * 0.12f, r.bottom, p)
-        p.color = 0xFFFF8F00.toInt()
-        c.drawRect(r.left + w * 0.12f, r.top + h * 0.46f, r.right - w * 0.12f, r.top + h * 0.53f, p)
-        p.color = 0xFF90A4AE.toInt()
-        for (i in 0 until 3) {
-            val y = r.top + h * (0.64f + i * 0.10f)
-            c.drawRect(r.left + w * 0.20f, y, r.right - w * (0.20f + i * 0.08f), y + h * 0.03f, p)
+        // Panel
+        p.color = 0xFF1A1A1A.toInt()
+        c.drawRoundRect(RectF(r.left, r.top + h * 0.55f, r.right, r.bottom), h * 0.08f, h * 0.08f, p)
+        // Stick
+        val sx = r.left + w * 0.27f
+        p.color = 0xFF9E9E9E.toInt()
+        c.drawRect(sx - w * 0.025f, r.top + h * 0.22f, sx + w * 0.025f, r.top + h * 0.72f, p)
+        p.color = 0xFF000000.toInt()
+        c.drawOval(RectF(sx - w * 0.10f, r.top + h * 0.64f, sx + w * 0.10f, r.top + h * 0.80f), p)
+        p.color = 0xFFE53935.toInt()
+        c.drawCircle(sx, r.top + h * 0.20f, h * 0.18f, p)
+        p.color = 0x66FFFFFF
+        c.drawCircle(sx - h * 0.06f, r.top + h * 0.14f, h * 0.05f, p)
+        // Fire buttons
+        val colours = intArrayOf(0xFFFFC107.toInt(), 0xFF29B6F6.toInt(), 0xFF66BB6A.toInt())
+        for (i in colours.indices) {
+            val bx = r.left + w * (0.56f + i * 0.14f)
+            val by = r.top + h * (0.74f - (if (i == 1) 0.05f else 0f))
+            p.color = 0xFF000000.toInt()
+            c.drawCircle(bx, by + h * 0.02f, h * 0.085f, p)
+            p.color = colours[i]
+            c.drawCircle(bx, by, h * 0.075f, p)
         }
     }
 

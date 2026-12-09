@@ -67,4 +67,4 @@ A USB stick also works: with two folders, for example `Wallpapers` and `Music`. 
 - **Retro Games:** install RetroArch and its Spectrum (Fuse) and C16/Plus/4 (VICE xplus4) emulators once (see Setup & tips in the Retro Games tile), then upload games on the Wi-Fi page's Games tab.
 - **WindowSwap:** press Menu while watching to see what the page is playing (helps fix sound problems).
 - **Covers:** hold OK (or press Menu) on a game in the shelf to choose a different cover from the ones found online, or remove one you chose.
-- **Amiga:** upload Kickstart files on the Wi-Fi page (Games → Commodore Amiga) and point RetroArch's System/BIOS folder at Download/ProjectorHome/BIOS once.
+- **Arcade:** upload FinalBurn Neo romset zips (plus neogeo.zip for Neo Geo games) on the Wi-Fi page (Games → Arcade). Hold OK on a game to switch it to MAME 2003-Plus.
