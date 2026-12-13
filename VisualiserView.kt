@@ -28,7 +28,7 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 
-/** Full-screen visuals: Ident, Graphic EQ, Waveform and Tunnel. */
+/** Full-screen visuals: Ident, Graphic EQ, Waveform, Tunnel and Starfield. */
 class VisualiserView(context: Context, private val audio: AudioLevels) : FrameLayout(context) {
 
     var mode = 0
@@ -36,6 +36,7 @@ class VisualiserView(context: Context, private val audio: AudioLevels) : FrameLa
 
     private val canvasView = VisCanvas(context, audio)
     private var glView: GLSurfaceView? = null
+    private var glMode = -1
     private val identLayer = LinearLayout(context)
     private val logoView = ImageView(context)
     private val identName = label(46f)
@@ -116,11 +117,17 @@ class VisualiserView(context: Context, private val audio: AudioLevels) : FrameLa
         identLayer.visibility = if (mode == 0) VISIBLE else GONE
         cornerName.visibility = if (mode == 0) GONE else VISIBLE
         canvasView.mode = mode
-        if (mode == 3) {
+        if (mode >= 3) {
+            if (glView != null && glMode != mode) {
+                glView?.onPause()
+                removeView(glView)
+                glView = null
+            }
             if (glView == null) {
                 val gl = GLSurfaceView(context)
                 gl.setEGLContextClientVersion(2)
-                gl.setRenderer(TunnelRenderer(audio))
+                gl.setRenderer(if (mode == 4) StarfieldRenderer(audio) else TunnelRenderer(audio))
+                glMode = mode
                 // Draw at reduced resolution and scale up, so slower projectors stay smooth.
                 val dm = resources.displayMetrics
                 gl.holder.setFixedSize(max(320, dm.widthPixels * 2 / 5), max(180, dm.heightPixels * 2 / 5))
@@ -187,8 +194,8 @@ class VisualiserView(context: Context, private val audio: AudioLevels) : FrameLa
     }
 
     companion object {
-        const val MODES = 4
-        val MODE_NAMES = listOf("Ident", "Graphic EQ", "Waveform", "Tunnel")
+        const val MODES = 5
+        val MODE_NAMES = listOf("Ident", "Graphic EQ", "Waveform", "Tunnel", "Starfield")
     }
 }
 
@@ -548,6 +555,185 @@ void main() {
   float fog = 1.0 - exp(-z * 0.11);
   col = mix(col, fogCol, fog);
   gl_FragColor = vec4(col, 1.0);
+}
+"""
+    }
+}
+
+/**
+ * Flying through stars. Bass pushes the speed (and stretches the stars into streaks),
+ * mid slowly turns the view, treble makes the stars sparkle and shifts their colour.
+ */
+private class StarfieldRenderer(private val audio: AudioLevels) : GLSurfaceView.Renderer {
+
+    private val count = 900
+    private val sx = FloatArray(count)
+    private val sy = FloatArray(count)
+    private val sz = FloatArray(count)
+    private val tint = FloatArray(count)
+    private val twinkle = FloatArray(count)
+    private val random = java.util.Random()
+
+    // Per vertex: x, y, r, g, b, a, size
+    private val lines: FloatBuffer = ByteBuffer.allocateDirect(count * 2 * 7 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+    private val points: FloatBuffer = ByteBuffer.allocateDirect(count * 7 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+
+    private var program = 0
+    private var aPos = 0
+    private var aColour = 0
+    private var aSize = 0
+    private var aspect = 1f
+    private var bass = 0f
+    private var mid = 0f
+    private var treble = 0f
+    private var speed = 0.3f
+    private var angle = 0f
+    private var hue = 0f
+    private var last = System.nanoTime()
+
+    init {
+        for (i in 0 until count) respawn(i, random.nextFloat())
+    }
+
+    private fun respawn(i: Int, z: Float) {
+        // Spread across the view, never exactly in the centre.
+        var x: Float
+        var y: Float
+        do {
+            x = random.nextFloat() * 2f - 1f
+            y = random.nextFloat() * 2f - 1f
+        } while (x * x + y * y < 0.0025f)
+        sx[i] = x * 1.6f
+        sy[i] = y * 1.6f
+        sz[i] = 0.02f + z * 0.98f
+        tint[i] = random.nextFloat()
+        twinkle[i] = random.nextFloat() * 6.28f
+    }
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        val v = compile(GLES20.GL_VERTEX_SHADER, VERTEX)
+        val f = compile(GLES20.GL_FRAGMENT_SHADER, FRAGMENT)
+        program = GLES20.glCreateProgram()
+        GLES20.glAttachShader(program, v)
+        GLES20.glAttachShader(program, f)
+        GLES20.glLinkProgram(program)
+        aPos = GLES20.glGetAttribLocation(program, "aPos")
+        aColour = GLES20.glGetAttribLocation(program, "aColour")
+        aSize = GLES20.glGetAttribLocation(program, "aSize")
+        last = System.nanoTime()
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
+        GLES20.glViewport(0, 0, w, h)
+        aspect = if (h > 0) w.toFloat() / h else 1f
+    }
+
+    private fun compile(type: Int, source: String): Int {
+        val shader = GLES20.glCreateShader(type)
+        GLES20.glShaderSource(shader, source)
+        GLES20.glCompileShader(shader)
+        return shader
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        audio.tick()
+        val now = System.nanoTime()
+        val dt = ((now - last) / 1e9).toFloat().coerceIn(0f, 0.1f)
+        last = now
+
+        val ease = (dt * 3f).coerceAtMost(1f)
+        bass += (audio.bass - bass) * ease
+        mid += (audio.mid - mid) * ease
+        treble += (audio.treble - treble) * (dt * 6f).coerceAtMost(1f)
+
+        // Speed eases towards a target set by the bass, so beats feel like a surge forwards.
+        val target = 0.22f + bass * 1.5f
+        speed += (target - speed) * (dt * 2f).coerceAtMost(1f)
+        angle += dt * (0.03f + mid * 0.25f)
+        hue += dt * (0.02f + treble * 0.2f)
+
+        val c = Math.cos(angle.toDouble()).toFloat()
+        val s = Math.sin(angle.toDouble()).toFloat()
+        val move = speed * dt
+        val streak = (speed * 0.08f).coerceIn(0.004f, 0.12f)
+
+        lines.position(0)
+        points.position(0)
+        for (i in 0 until count) {
+            sz[i] -= move
+            if (sz[i] <= 0.02f) respawn(i, 1f)
+            val z = sz[i]
+            val zTail = (z + streak).coerceAtMost(1.05f)
+            val rx = sx[i] * c - sy[i] * s
+            val ry = sx[i] * s + sy[i] * c
+
+            val hx = rx / z / aspect
+            val hy = ry / z
+            val tx = rx / zTail / aspect
+            val ty = ry / zTail
+
+            // Near stars are bright; far ones fade in out of the black.
+            val near = 1f - z
+            val fade = (near * 1.4f).coerceIn(0f, 1f)
+            val sparkle = 0.75f + 0.25f * Math.sin((twinkle[i] + now / 1e9 * 3.0)).toFloat() * treble * 4f
+            val bright = (fade * fade * sparkle.coerceIn(0.4f, 1.3f)).coerceIn(0f, 1f)
+
+            // Mostly white-blue, with some stars tinted by a slowly drifting colour.
+            val t = (tint[i] + hue) % 1f
+            val colourAmount = if (tint[i] > 0.7f) 0.35f + treble * 0.6f else 0.08f
+            val r = mix(0.85f, 0.5f + 0.5f * Math.cos((t * 6.283f).toDouble()).toFloat(), colourAmount)
+            val g = mix(0.9f, 0.5f + 0.5f * Math.cos((t * 6.283f - 2.094f).toDouble()).toFloat(), colourAmount)
+            val b = mix(1f, 0.5f + 0.5f * Math.cos((t * 6.283f + 2.094f).toDouble()).toFloat(), colourAmount)
+
+            lines.put(hx).put(hy).put(r).put(g).put(b).put(bright).put(1f)
+            lines.put(tx).put(ty).put(r).put(g).put(b).put(0f).put(1f)
+            points.put(hx).put(hy).put(r).put(g).put(b).put(bright).put(1f + near * near * 3f)
+        }
+
+        GLES20.glClearColor(0f, 0f, 0.015f, 1f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE)
+        GLES20.glUseProgram(program)
+        GLES20.glEnableVertexAttribArray(aPos)
+        GLES20.glEnableVertexAttribArray(aColour)
+        GLES20.glEnableVertexAttribArray(aSize)
+
+        draw(lines, GLES20.GL_LINES, count * 2)
+        draw(points, GLES20.GL_POINTS, count)
+    }
+
+    private fun draw(buffer: FloatBuffer, kind: Int, vertices: Int) {
+        val stride = 7 * 4
+        buffer.position(0)
+        GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, stride, buffer)
+        buffer.position(2)
+        GLES20.glVertexAttribPointer(aColour, 4, GLES20.GL_FLOAT, false, stride, buffer)
+        buffer.position(6)
+        GLES20.glVertexAttribPointer(aSize, 1, GLES20.GL_FLOAT, false, stride, buffer)
+        GLES20.glDrawArrays(kind, 0, vertices)
+    }
+
+    private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
+
+    companion object {
+        private const val VERTEX = """
+attribute vec2 aPos;
+attribute vec4 aColour;
+attribute float aSize;
+varying vec4 vColour;
+void main() {
+  vColour = aColour;
+  gl_PointSize = aSize;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}
+"""
+
+        private const val FRAGMENT = """
+precision mediump float;
+varying vec4 vColour;
+void main() {
+  gl_FragColor = vColour;
 }
 """
     }

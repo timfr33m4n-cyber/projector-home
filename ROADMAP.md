@@ -260,6 +260,17 @@
 - Hold OK (or Menu) on the tile: choose the way yourself, forget the choice, or see "What the projector reports" (send that to Claude if HDMI won't open).
 - Lag: the HDMI picture goes through the projector's video chip whichever app opens it, so the fix is in the projector's picture settings (keystone 0, MEMC off, noise reduction off, game mode on).
 
+## v1.10 (built)
+
+### SEALOOK for Cats tile
+- New tile that plays the SEALOOK for Cats 24/7 YouTube live stream full screen in our own window (no YouTube or SmartTube app), with sound on.
+- Uses YouTube's own embedded player with no controls or extras on screen. If YouTube ever refuses the embed, it falls back to the YouTube mobile page with everything but the video hidden.
+- OK reloads the stream. BACK goes home.
+- Hold OK (or Menu) on the tile to change the link, in case the stream restarts with a new one ("Original link" puts it back).
+
+### Radio visualiser: Starfield
+- New fifth mode: fly through 900 stars on the graphics chip. Bass surges the speed and stretches the stars into streaks, mid slowly turns the view, treble makes stars sparkle and brings out colour.
+
 ## Ideas for later
 
 ### Possible later update: Decca Colour tile (planned, not scheduled)

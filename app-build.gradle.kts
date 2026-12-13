@@ -15,7 +15,7 @@ android {
         minSdk = 21
         targetSdk = 34
         versionCode = buildNumber
-        versionName = "1.9.$buildNumber"
+        versionName = "1.10.$buildNumber"
     }
 
     // A fixed key so new builds can be installed over old ones without uninstalling.

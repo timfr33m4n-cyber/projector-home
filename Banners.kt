@@ -258,6 +258,60 @@ object Banners {
         MachineArt.snesPad(c, wide)
     }
 
+    /** SEALOOK for Cats: under the sea, with fish for the cats to watch. */
+    fun sealook() = IconBanner("SEALOOK", 0xFF4FC3F7.toInt(), 0xFF01579B.toInt()) { c, r, p ->
+        val w = r.width()
+        val h = r.height()
+        p.style = Paint.Style.FILL
+        // Light rays from the surface
+        p.color = 0x22FFFFFF
+        for (i in 0 until 3) {
+            val x = r.left + w * (0.15f + i * 0.3f)
+            val ray = Path()
+            ray.moveTo(x, r.top - h * 0.1f)
+            ray.lineTo(x + w * 0.10f, r.top - h * 0.1f)
+            ray.lineTo(x + w * 0.22f, r.bottom)
+            ray.lineTo(x + w * 0.02f, r.bottom)
+            ray.close()
+            c.drawPath(ray, p)
+        }
+        // Fish: body, tail and eye
+        fun fish(cx: Float, cy: Float, size: Float, colour: Int, facingLeft: Boolean) {
+            val dir = if (facingLeft) -1f else 1f
+            p.color = colour
+            c.drawOval(RectF(cx - size, cy - size * 0.55f, cx + size, cy + size * 0.55f), p)
+            val tail = Path()
+            tail.moveTo(cx - dir * size * 0.8f, cy)
+            tail.lineTo(cx - dir * size * 1.6f, cy - size * 0.6f)
+            tail.lineTo(cx - dir * size * 1.6f, cy + size * 0.6f)
+            tail.close()
+            c.drawPath(tail, p)
+            p.color = 0xFFFFFFFF.toInt()
+            c.drawCircle(cx + dir * size * 0.5f, cy - size * 0.12f, size * 0.17f, p)
+            p.color = 0xFF000000.toInt()
+            c.drawCircle(cx + dir * size * 0.55f, cy - size * 0.12f, size * 0.08f, p)
+        }
+        fish(r.left + w * 0.30f, r.top + h * 0.35f, h * 0.16f, 0xFFFF7043.toInt(), false)
+        fish(r.left + w * 0.72f, r.top + h * 0.62f, h * 0.20f, 0xFFFFD54F.toInt(), true)
+        fish(r.left + w * 0.55f, r.top + h * 0.20f, h * 0.10f, 0xFF80DEEA.toInt(), true)
+        // Bubbles
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = h * 0.025f
+        p.color = 0xAAFFFFFF.toInt()
+        c.drawCircle(r.left + w * 0.86f, r.top + h * 0.30f, h * 0.05f, p)
+        c.drawCircle(r.left + w * 0.90f, r.top + h * 0.15f, h * 0.035f, p)
+        c.drawCircle(r.left + w * 0.12f, r.top + h * 0.70f, h * 0.04f, p)
+        p.style = Paint.Style.FILL
+        // Seabed and weed
+        p.color = 0xFF2E7D32.toInt()
+        for (i in 0 until 4) {
+            val x = r.left + w * (0.08f + i * 0.27f)
+            c.drawRoundRect(RectF(x, r.bottom - h * (0.25f + (i % 2) * 0.12f), x + w * 0.035f, r.bottom), w * 0.02f, w * 0.02f, p)
+        }
+        p.color = 0xFFD7B98E.toInt()
+        c.drawRect(r.left - w * 0.1f, r.bottom - h * 0.06f, r.right + w * 0.1f, r.bottom + h * 0.1f, p)
+    }
+
     /** HDMI input: dark slate with an HDMI plug and cable. */
     fun hdmi() = IconBanner("HDMI", 0xFF455A64.toInt(), 0xFF102027.toInt()) { c, r, p ->
         val w = r.width()

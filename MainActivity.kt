@@ -673,6 +673,22 @@ class MainActivity : Activity() {
             }
         }
         favTiles.add(hdmiTile)
+        val sealookTile = bannerTile(KEY_SEALOOK, Sealook.TITLE, Banners.sealook(), tileH) {
+            startActivity(Intent(this, SealookActivity::class.java))
+        }
+        sealookTile.setOnLongClickListener {
+            Sealook.editLink(this)
+            true
+        }
+        sealookTile.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_MENU && event.action == KeyEvent.ACTION_UP) {
+                Sealook.editLink(this)
+                true
+            } else {
+                false
+            }
+        }
+        favTiles.add(sealookTile)
         favTiles.add(bannerTile(KEY_RADIO, "Radio", Banners.radio(), tileH) {
             startActivity(Intent(this, RadioActivity::class.java))
         })
@@ -1026,6 +1042,7 @@ class MainActivity : Activity() {
         private const val KEY_MAGAZINES = "__magazines"
         private const val KEY_RETRO = "__retro"
         private const val KEY_HDMI = "__hdmi"
+        private const val KEY_SEALOOK = "__sealook"
         private const val WEATHER_MS = 30 * 60 * 1000L
         private const val KEY_SETTINGS = "__launcher_settings"
         private const val KEY_SYSTEM = "__android_settings"
